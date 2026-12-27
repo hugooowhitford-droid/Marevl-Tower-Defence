@@ -2,6 +2,7 @@
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
+local Rig = require(ReplicatedStorage.Shared.Rig)
 
 local World = {}
 
@@ -135,136 +136,384 @@ local function skyline(center: Vector3, r0: number, r1: number, count: number, p
 end
 
 -------------------------------------------------------------------- LOBBY
-local function buildLobby(root: Folder, heroTemplates: Folder)
+local hallSpots: { [string]: { top: Vector3, folder: Instance, color: Color3 } } = {}
+World.pads = {} :: { [string]: { part: BasePart, label: TextLabel } }
+World.boards = {} :: { [string]: Frame }
+
+local function prompt(parent: Instance, name: string, action: string, object: string, dist: number?)
+	local pp = Instance.new("ProximityPrompt")
+	pp.Name = name
+	pp.ActionText = action
+	pp.ObjectText = object
+	pp.HoldDuration = 0
+	pp.MaxActivationDistance = dist or 14
+	pp.RequiresLineOfSight = false
+	pp.Parent = parent
+	return pp
+end
+
+local function column(pos: Vector3, h: number, color: Color3, parent: Instance)
+	part({ Size = Vector3.new(4, 1.2, 4), Position = pos + Vector3.new(0, 0.6, 0), Color = color:Lerp(Color3.new(0, 0, 0), 0.15), Material = Enum.Material.Marble }, parent)
+	part({ Size = Vector3.new(h - 2.4, 2.6, 2.6), CFrame = CFrame.new(pos + Vector3.new(0, h / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = color, Material = Enum.Material.Marble }, parent)
+	part({ Size = Vector3.new(4, 1.2, 4), Position = pos + Vector3.new(0, h - 0.6, 0), Color = color:Lerp(Color3.new(0, 0, 0), 0.15), Material = Enum.Material.Marble }, parent)
+end
+
+local function banner(cf: CFrame, w: number, h: number, color: Color3, text: string, parent: Instance)
+	local b = part({ Size = Vector3.new(w, h, 0.3), CFrame = cf, Color = color, Material = Enum.Material.Fabric, CanCollide = false }, parent)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Front
+	sg.CanvasSize = Vector2.new(w * 40, h * 40)
+	sg.LightInfluence = 0.2
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(0.9, 0.8)
+	t.Position = UDim2.fromScale(0.05, 0.1)
+	t.BackgroundTransparency = 1
+	t.Text = text
+	t.TextScaled = true
+	t.Font = Enum.Font.FredokaOne
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.2
+	t.Parent = sg
+	sg.Parent = b
+	-- the back reads the same
+	local sg2 = sg:Clone()
+	sg2.Face = Enum.NormalId.Back
+	sg2.Parent = b
+	return b
+end
+
+local function flowers(pos: Vector3, parent: Instance)
+	part({ Size = Vector3.new(10, 1.2, 4), Position = pos + Vector3.new(0, 0.6, 0), Color = C(120, 85, 60), Material = Enum.Material.Wood }, parent)
+	part({ Size = Vector3.new(9.4, 0.4, 3.4), Position = pos + Vector3.new(0, 1.3, 0), Color = C(70, 50, 35), Material = Enum.Material.Ground }, parent)
+	local cols = { C(255, 90, 120), C(255, 210, 60), C(180, 110, 255), C(255, 255, 255), C(255, 140, 60) }
+	for i = 1, 9 do
+		part({ Size = Vector3.one * 0.9, Position = pos + Vector3.new(-4 + i, 1.8, math.random(-10, 10) / 10), Shape = Enum.PartType.Ball, Color = cols[math.random(1, #cols)], Material = Enum.Material.SmoothPlastic, CanCollide = false }, parent)
+	end
+end
+
+local function bench(cf: CFrame, parent: Instance)
+	part({ Size = Vector3.new(6, 0.4, 2), CFrame = cf * CFrame.new(0, 1.6, 0), Color = C(150, 100, 60), Material = Enum.Material.Wood }, parent)
+	part({ Size = Vector3.new(6, 1.6, 0.3), CFrame = cf * CFrame.new(0, 2.6, 0.9), Color = C(150, 100, 60), Material = Enum.Material.Wood }, parent)
+	for _, x in { -2.6, 2.6 } do
+		part({ Size = Vector3.new(0.4, 1.6, 2), CFrame = cf * CFrame.new(x, 0.8, 0), Color = C(40, 40, 45), Material = Enum.Material.Metal }, parent)
+	end
+end
+
+local function board(cf: CFrame, title: string, color: Color3, parent: Instance): Frame
+	part({ Size = Vector3.new(1, 18, 1), CFrame = cf * CFrame.new(-8, -1, 0.6), Color = C(40, 40, 50), Material = Enum.Material.Metal }, parent)
+	part({ Size = Vector3.new(1, 18, 1), CFrame = cf * CFrame.new(8, -1, 0.6), Color = C(40, 40, 50), Material = Enum.Material.Metal }, parent)
+	local b = part({ Size = Vector3.new(18, 20, 0.6), CFrame = cf * CFrame.new(0, 10, 0), Color = C(20, 24, 48), Material = Enum.Material.SmoothPlastic }, parent)
+	part({ Size = Vector3.new(18.6, 0.6, 0.8), CFrame = cf * CFrame.new(0, 20.2, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false }, parent)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Front
+	sg.CanvasSize = Vector2.new(540, 600)
+	sg.LightInfluence = 0
+	sg.Parent = b
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, -20, 0, 70)
+	t.Position = UDim2.fromOffset(10, 8)
+	t.BackgroundTransparency = 1
+	t.Text = title
+	t.TextScaled = true
+	t.Font = Enum.Font.FredokaOne
+	t.TextColor3 = color
+	t.TextStrokeTransparency = 0.3
+	t.Parent = sg
+	local list = Instance.new("Frame")
+	list.Name = "List"
+	list.BackgroundTransparency = 1
+	list.Size = UDim2.new(1, -30, 1, -100)
+	list.Position = UDim2.fromOffset(15, 88)
+	list.Parent = sg
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 4)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Parent = list
+	return list
+end
+
+-- fill a leaderboard with { name, value } rows
+function World.setBoard(which: string, rows: { { name: string, value: number } }, suffix: string)
+	local list = World.boards[which]
+	if not list then return end
+	for _, c in list:GetChildren() do
+		if c:IsA("TextLabel") then c:Destroy() end
+	end
+	local medals = { "🥇", "🥈", "🥉" }
+	for i = 1, math.min(10, #rows) do
+		local r = rows[i]
+		local t = Instance.new("TextLabel")
+		t.LayoutOrder = i
+		t.Size = UDim2.new(1, 0, 0, 46)
+		t.BackgroundColor3 = i % 2 == 0 and C(34, 40, 76) or C(28, 32, 62)
+		t.BorderSizePixel = 0
+		t.Text = ("  %s %s   %s %s"):format(medals[i] or ("#" .. i), r.name, tostring(r.value), suffix)
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		t.TextScaled = true
+		t.Font = Enum.Font.FredokaOne
+		t.TextColor3 = i <= 3 and C(255, 214, 90) or C(230, 235, 255)
+		t.Parent = list
+	end
+	if #rows == 0 then
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.new(1, 0, 0, 46)
+		t.BackgroundTransparency = 1
+		t.Text = "No scores yet. Be the first!"
+		t.TextScaled = true
+		t.Font = Enum.Font.FredokaOne
+		t.TextColor3 = C(200, 205, 230)
+		t.Parent = list
+	end
+end
+
+local RAR_WHEEL = { 1, 2, 3, 4, 5, 6, 2, 1, 3, 2, 4, 1 }
+
+local function buildLobby(root: Folder)
 	local f = Instance.new("Folder")
 	f.Name = "Lobby"
 	f.Parent = root
-	part({ Name = "Ground", Size = Vector3.new(520, 2, 520), Position = Vector3.new(0, -1, 0), Color = C(90, 160, 80), Material = Enum.Material.Grass }, f)
-	part({ Name = "Plaza", Size = Vector3.new(1, 130, 130), CFrame = CFrame.new(0, 0.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(200, 190, 175), Material = Enum.Material.Cobblestone }, f)
-	part({ Size = Vector3.new(1.1, 40, 40), CFrame = CFrame.new(0, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(170, 160, 150), Material = Enum.Material.Slate }, f)
+	part({ Name = "Ground", Size = Vector3.new(520, 2, 520), Position = Vector3.new(0, -1, 0), Color = C(96, 168, 82), Material = Enum.Material.Grass }, f)
+	part({ Name = "Plaza", Size = Vector3.new(1, 140, 140), CFrame = CFrame.new(0, 0.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(205, 195, 178), Material = Enum.Material.Cobblestone }, f)
+	part({ Size = Vector3.new(1.1, 46, 46), CFrame = CFrame.new(0, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(175, 165, 155), Material = Enum.Material.Slate }, f)
+	-- golden star inlay
+	for i = 0, 4 do
+		part({ Size = Vector3.new(2, 0.2, 18), CFrame = CFrame.new(0, 0.22, 0) * CFrame.Angles(0, i * math.pi * 2 / 5, 0) * CFrame.new(0, 0, -9), Color = C(255, 205, 70), Material = Enum.Material.Metal, CanCollide = false }, f)
+	end
 	-- roads out of the plaza
 	for i = 0, 3 do
 		local a = i * math.pi / 2
-		part({ Size = Vector3.new(14, 0.2, 140), CFrame = CFrame.new(0, 0.12, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -130), Color = C(60, 60, 66), Material = Enum.Material.Asphalt }, f)
+		part({ Size = Vector3.new(16, 0.2, 150), CFrame = CFrame.new(0, 0.12, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -140), Color = C(62, 62, 70), Material = Enum.Material.Asphalt }, f)
+		for _, side in { -1, 1 } do
+			part({ Size = Vector3.new(4, 0.5, 150), CFrame = CFrame.new(0, 0.25, 0) * CFrame.Angles(0, a, 0) * CFrame.new(side * 10, 0, -140), Color = C(190, 185, 175), Material = Enum.Material.Concrete }, f)
+		end
+		for z = 80, 200, 20 do
+			part({ Size = Vector3.new(0.6, 0.05, 6), CFrame = CFrame.new(0, 0.24, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -z), Color = C(255, 230, 120), Material = Enum.Material.SmoothPlastic, CanCollide = false }, f)
+		end
 	end
-	-- fountain
-	part({ Size = Vector3.new(3, 22, 22), CFrame = CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(220, 215, 205), Material = Enum.Material.Marble }, f)
-	part({ Size = Vector3.new(0.5, 19, 19), CFrame = CFrame.new(0, 2.9, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(80, 180, 255), Material = Enum.Material.Glass, Transparency = 0.25, CanCollide = false }, f)
-	part({ Size = Vector3.new(2.5, 9, 2.5), Position = Vector3.new(0, 7, 0), Color = C(220, 215, 205), Material = Enum.Material.Marble }, f)
-	local jet = part({ Size = Vector3.new(1.4, 6, 1.4), Position = Vector3.new(0, 13, 0), Color = C(150, 220, 255), Material = Enum.Material.Neon, Transparency = 0.4, CanCollide = false }, f)
-	local pe = Instance.new("ParticleEmitter")
-	pe.Color = ColorSequence.new(C(180, 230, 255))
-	pe.Speed = NumberRange.new(8, 12)
-	pe.SpreadAngle = Vector2.new(25, 25)
-	pe.Acceleration = Vector3.new(0, -25, 0)
-	pe.Lifetime = NumberRange.new(1, 1.4)
-	pe.Rate = 60
-	pe.Size = NumberSequence.new(0.5, 0.1)
-	pe.Transparency = NumberSequence.new(0.2, 1)
-	pe.Parent = jet
+	-- fountain with a golden hero statue
+	part({ Size = Vector3.new(3, 26, 26), CFrame = CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(225, 220, 210), Material = Enum.Material.Marble }, f)
+	part({ Size = Vector3.new(0.5, 23, 23), CFrame = CFrame.new(0, 2.9, 0) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(80, 180, 255), Material = Enum.Material.Glass, Transparency = 0.25, CanCollide = false }, f)
+	part({ Size = Vector3.new(4, 7, 4), Position = Vector3.new(0, 5.5, 0), Color = C(225, 220, 210), Material = Enum.Material.Marble }, f)
+	local gold = C(255, 200, 60)
+	part({ Size = Vector3.new(2.2, 3, 1.4), Position = Vector3.new(0, 11.4, 0), Color = gold, Material = Enum.Material.Foil }, f)
+	part({ Size = Vector3.new(1.6, 1.6, 1.6), Position = Vector3.new(0, 13.8, 0), Color = gold, Material = Enum.Material.Foil }, f)
+	for _, x in { -0.55, 0.55 } do
+		part({ Size = Vector3.new(0.9, 3, 1), Position = Vector3.new(x, 8.6, 0), Color = gold, Material = Enum.Material.Foil }, f)
+	end
+	part({ Size = Vector3.new(0.8, 3.2, 0.8), CFrame = CFrame.new(1.6, 13, 0) * CFrame.Angles(0, 0, math.rad(-25)), Color = gold, Material = Enum.Material.Foil }, f)
+	part({ Size = Vector3.new(0.8, 2.6, 0.8), Position = Vector3.new(-1.5, 11.2, 0), Color = gold, Material = Enum.Material.Foil }, f)
+	part({ Size = Vector3.new(3.4, 3.8, 0.2), Position = Vector3.new(0, 11.6, 0.9), Color = C(200, 30, 50), Material = Enum.Material.Fabric, CanCollide = false }, f)
+	for i = 0, 5 do
+		local a = i / 6 * math.pi * 2
+		local jet = part({ Size = Vector3.new(0.6, 0.6, 0.6), Position = Vector3.new(math.cos(a) * 9, 3.2, math.sin(a) * 9), Color = C(150, 220, 255), Material = Enum.Material.Neon, Transparency = 0.5, CanCollide = false }, f)
+		local pe = Instance.new("ParticleEmitter")
+		pe.Color = ColorSequence.new(C(190, 235, 255))
+		pe.Speed = NumberRange.new(9, 12)
+		pe.SpreadAngle = Vector2.new(6, 6)
+		pe.Acceleration = Vector3.new(-math.cos(a) * 6, -28, -math.sin(a) * 6)
+		pe.Lifetime = NumberRange.new(0.8, 1)
+		pe.Rate = 30
+		pe.Size = NumberSequence.new(0.35, 0.1)
+		pe.Transparency = NumberSequence.new(0.2, 1)
+		pe.EmissionDirection = Enum.NormalId.Top
+		pe.Parent = jet
+	end
+	label(part({ Size = Vector3.one, Position = Vector3.new(0, 17, 0), Transparency = 1, CanCollide = false }, f), "BRICKVALE", C(255, 230, 150), 22, 0)
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
 	spawn.Anchored = true
 	spawn.Neutral = true
 	spawn.Size = Vector3.new(10, 0.4, 10)
-	spawn.Position = Vector3.new(0, 0.3, 30)
+	spawn.Position = Vector3.new(0, 0.3, 42)
 	spawn.Color = C(255, 210, 60)
 	spawn.Material = Enum.Material.Neon
 	spawn.Transparency = 0.5
 	spawn.Duration = 0
 	spawn.Parent = f
-	World.lobbySpawn = CFrame.new(0, 4, 30)
+	World.lobbySpawn = CFrame.new(0, 4, 42)
 
-	-- SUMMON TEMPLE (west)
-	local sx = Vector3.new(-80, 0, 0)
-	part({ Size = Vector3.new(44, 2, 36), Position = sx + Vector3.new(0, 1, 0), Color = C(235, 225, 245), Material = Enum.Material.Marble }, f)
-	for _, p in { Vector3.new(-18, 0, -14), Vector3.new(18, 0, -14), Vector3.new(-18, 0, 14), Vector3.new(18, 0, 14) } do
-		part({ Size = Vector3.new(3, 22, 3), Position = sx + p + Vector3.new(0, 13, 0), Color = C(245, 240, 255), Material = Enum.Material.Marble }, f)
+	-- SUMMON TEMPLE (west) with a giant wheel
+	local sx = Vector3.new(-100, 0, 0)
+	part({ Size = Vector3.new(52, 2, 44), Position = sx + Vector3.new(0, 1, 0), Color = C(235, 225, 245), Material = Enum.Material.Marble }, f)
+	part({ Size = Vector3.new(12, 1, 16), Position = sx + Vector3.new(28, 0.5, 0), Color = C(225, 215, 240), Material = Enum.Material.Marble }, f)
+	for _, p in { Vector3.new(-22, 0, -18), Vector3.new(22, 0, -18), Vector3.new(-22, 0, 18), Vector3.new(22, 0, 18), Vector3.new(0, 0, -18), Vector3.new(0, 0, 18) } do
+		column(sx + p + Vector3.new(0, 2, 0), 28, C(245, 240, 255), f)
 	end
-	part({ Size = Vector3.new(46, 2, 38), Position = sx + Vector3.new(0, 25, 0), Color = C(130, 80, 200), Material = Enum.Material.Marble }, f)
-	part({ Size = Vector3.new(30, 2, 24), Position = sx + Vector3.new(0, 27, 0), Color = C(255, 200, 60), Material = Enum.Material.Metal }, f)
-	local portalCF = CFrame.new(sx + Vector3.new(0, 12, 0)) * CFrame.Angles(0, math.rad(90), 0)
-	ring(portalCF, 8, 28, C(200, 120, 255), f, 1.3)
-	local core = part({ Size = Vector3.new(0.4, 15, 15), CFrame = portalCF * CFrame.Angles(0, math.rad(90), 0), Shape = Enum.PartType.Cylinder, Color = C(150, 80, 255), Material = Enum.Material.ForceField, CanCollide = false }, f)
+	part({ Size = Vector3.new(56, 2.4, 46), Position = sx + Vector3.new(0, 31, 0), Color = C(130, 80, 200), Material = Enum.Material.Marble }, f)
+	part({ Size = Vector3.new(40, 6, 32), Position = sx + Vector3.new(0, 35, 0), Color = C(110, 65, 180), Material = Enum.Material.Marble }, f)
+	part({ Size = Vector3.new(26, 2, 20), Position = sx + Vector3.new(0, 39, 0), Color = gold, Material = Enum.Material.Metal }, f)
+	-- the wheel: coloured slices around a golden hub (the client spins it)
+	local wheel = Instance.new("Model")
+	wheel.Name = "SummonWheel"
+	wheel.Parent = f
+	local wc = sx + Vector3.new(-6, 16, 0)
+	local hub = part({ Name = "Hub", Size = Vector3.new(1.6, 4, 4), CFrame = CFrame.new(wc) * CFrame.Angles(0, 0, math.rad(90)) * CFrame.Angles(0, 0, 0), Shape = Enum.PartType.Cylinder, Color = gold, Material = Enum.Material.Metal }, wheel)
+	hub.CFrame = CFrame.lookAt(wc, wc + Vector3.new(1, 0, 0)) * CFrame.Angles(0, math.rad(90), 0)
+	wheel.PrimaryPart = hub
+	local n = #RAR_WHEEL
+	for i, r in RAR_WHEEL do
+		local a = (i - 1) / n * math.pi * 2
+		local seg = part({
+			Size = Vector3.new(0.8, 10, 2 * math.pi * 7 / n + 0.6),
+			CFrame = CFrame.lookAt(wc, wc + Vector3.new(1, 0, 0)) * CFrame.Angles(0, 0, a) * CFrame.new(0, 6.5, 0) * CFrame.Angles(0, math.rad(90), 0),
+			Color = Config.Rarities[r].color,
+			Material = Enum.Material.Neon,
+			Anchored = false,
+			CanCollide = false,
+			Transparency = 0.1,
+		}, wheel)
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hub
+		w.Part1 = seg
+		w.Parent = seg
+	end
+	ring(CFrame.lookAt(wc, wc + Vector3.new(1, 0, 0)), 11.8, 30, gold, f, 1.2)
+	-- pointer at the top
+	part({ Size = Vector3.new(1.4, 3, 1.4), CFrame = CFrame.new(wc + Vector3.new(0.6, 13.6, 0)) * CFrame.Angles(math.rad(180), 0, 0), Color = C(255, 60, 90), Material = Enum.Material.Neon }, f)
+	part({ Size = Vector3.new(2, 24, 2), Position = sx + Vector3.new(-7.5, 12, 0), Color = C(90, 60, 140), Material = Enum.Material.Marble }, f)
 	local pl = Instance.new("PointLight")
 	pl.Color = C(200, 120, 255)
-	pl.Range = 30
+	pl.Range = 32
 	pl.Brightness = 2
-	pl.Parent = core
+	pl.Parent = hub
 	local crystal = part({ Name = "SummonCrystal", Size = Vector3.new(3, 5, 3), CFrame = CFrame.new(sx + Vector3.new(14, 5, 0)) * CFrame.Angles(0, math.rad(45), 0), Color = C(120, 220, 255), Material = Enum.Material.Neon }, f)
-	local pp = Instance.new("ProximityPrompt")
-	pp.Name = "Summon"
-	pp.ActionText = "Summon Heroes"
-	pp.ObjectText = "Hero Portal"
-	pp.HoldDuration = 0
-	pp.MaxActivationDistance = 14
-	pp.RequiresLineOfSight = false
-	pp.Parent = crystal
-	label(core, "✨ SUMMON HEROES", C(255, 220, 255), 26, 12)
-
-	-- PLAY PORTAL (east)
-	local px = Vector3.new(80, 0, 0)
-	part({ Size = Vector3.new(30, 1, 30), Position = px + Vector3.new(0, 0.5, 0), Color = C(60, 60, 70), Material = Enum.Material.DiamondPlate }, f)
-	local pad = part({ Name = "PlayPad", Size = Vector3.new(18, 0.4, 18), Position = px + Vector3.new(0, 1.2, 0), Color = C(60, 255, 120), Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false }, f)
-	for _, z in { -12, 12 } do
-		part({ Size = Vector3.new(3, 24, 3), Position = px + Vector3.new(0, 12, z), Color = C(50, 50, 60), Material = Enum.Material.Metal }, f)
+	part({ Size = Vector3.new(5, 2, 5), Position = sx + Vector3.new(14, 2.4, 0), Color = C(90, 60, 140), Material = Enum.Material.Marble }, f)
+	prompt(crystal, "Summon", "Summon Heroes", "Hero Wheel", 16)
+	label(part({ Size = Vector3.one, Position = sx + Vector3.new(4, 30, 0), Transparency = 1, CanCollide = false }, f), "✨ SUMMON WHEEL", C(255, 220, 255), 30, 0)
+	-- Web-Verse event booth beside the temple
+	local wx = sx + Vector3.new(14, 0, -30)
+	part({ Size = Vector3.new(14, 1, 10), Position = wx + Vector3.new(0, 0.5, 0), Color = C(30, 20, 60), Material = Enum.Material.SmoothPlastic }, f)
+	local web = part({ Size = Vector3.new(10, 10, 0.4), Position = wx + Vector3.new(0, 6, -3), Color = C(230, 57, 70), Material = Enum.Material.Neon, Transparency = 0.3 }, f)
+	for i = 0, 7 do
+		part({ Size = Vector3.new(0.2, 0.2, 10), CFrame = CFrame.new(wx + Vector3.new(0, 6, -2.7)) * CFrame.Angles(0, math.rad(90), i * math.pi / 8), Color = C(255, 255, 255), Material = Enum.Material.Neon, CanCollide = false }, f)
 	end
-	part({ Size = Vector3.new(4, 3, 28), Position = px + Vector3.new(0, 25, 0), Color = C(50, 50, 60), Material = Enum.Material.Metal }, f)
-	part({ Size = Vector3.new(4.2, 1, 26), Position = px + Vector3.new(0, 23.2, 0), Color = C(60, 255, 120), Material = Enum.Material.Neon, CanCollide = false }, f)
-	World.playPad = pad
-	World.playLabel = label(pad, "⚔️ PLAY: step on the pad!", C(140, 255, 170), 34, 14)
-	local pe2 = Instance.new("ParticleEmitter")
-	pe2.Color = ColorSequence.new(C(120, 255, 160))
-	pe2.LightEmission = 1
-	pe2.Speed = NumberRange.new(3, 6)
-	pe2.Lifetime = NumberRange.new(1.5, 2.5)
-	pe2.Rate = 25
-	pe2.Size = NumberSequence.new(0.4, 0)
-	pe2.EmissionDirection = Enum.NormalId.Top
-	pe2.Parent = pad
+	prompt(web, "Summon", "Web-Verse Banner", "LIMITED Event", 16)
+	label(web, "🕸️ WEB-VERSE EVENT", C(255, 120, 170), 20, 8)
 
-	-- HALL OF HEROES (north): every hero on a pedestal
-	local hx = Vector3.new(0, 0, -95)
-	part({ Size = Vector3.new(90, 1.4, 40), Position = hx + Vector3.new(0, 0.7, 0), Color = C(60, 55, 80), Material = Enum.Material.Slate }, f)
-	label(part({ Size = Vector3.new(1, 1, 1), Position = hx + Vector3.new(0, 16, -12), Transparency = 1, CanCollide = false }, f), "🦸 HALL OF HEROES", C(255, 220, 120), 34, 0)
-	local n = #Config.Heroes
-	for i, h in Config.Heroes do
-		local x = (i - (n + 1) / 2) * 8.4
-		local rc = Config.Rarities[h.rarity].color
-		local ped = part({ Size = Vector3.new(2, 6, 6), CFrame = CFrame.new(hx + Vector3.new(x, 2.4, -4)) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(40, 40, 50), Material = Enum.Material.Marble }, f)
-		part({ Size = Vector3.new(0.3, 6.4, 6.4), CFrame = ped.CFrame * CFrame.new(1.05, 0, 0), Shape = Enum.PartType.Cylinder, Color = rc, Material = Enum.Material.Neon, CanCollide = false }, f)
-		local tpl = heroTemplates:FindFirstChild(h.id)
-		if tpl then
-			local m = tpl:Clone()
-			local hum = m:FindFirstChildOfClass("Humanoid")
-			local hip = hum and hum.HipHeight or 2
-			m:PivotTo(CFrame.new(hx + Vector3.new(x, 3.4 + hip + m.PrimaryPart.Size.Y / 2, -4)) * CFrame.Angles(0, math.pi, 0))
-			m.Parent = f
-			local t = label(m.PrimaryPart, h.name, rc, 7, 4.5 * (h.look.scale or 1))
-			t.Parent.MaxDistance = 70
+	-- BATTLE GATE (east): one pad per mode
+	local px = Vector3.new(100, 0, 0)
+	part({ Size = Vector3.new(40, 1, 96), Position = px + Vector3.new(0, 0.5, 0), Color = C(165, 170, 185), Material = Enum.Material.Concrete }, f)
+	for i, mode in Config.MODE_ORDER do
+		local m = Config.Modes[mode]
+		local z = (i - 2) * 30
+		local c = px + Vector3.new(0, 0, z)
+		local pad = part({ Name = "Pad_" .. mode, Size = Vector3.new(18, 0.4, 18), Position = c + Vector3.new(0, 1.2, 0), Color = m.color, Material = Enum.Material.Neon, Transparency = 0.25, CanCollide = false }, f)
+		for _, dz in { -11, 11 } do
+			part({ Size = Vector3.new(3, 26, 3), Position = c + Vector3.new(0, 13, dz), Color = C(95, 100, 130), Material = Enum.Material.SmoothPlastic }, f)
+			part({ Size = Vector3.new(3.4, 1, 3.4), Position = c + Vector3.new(0, 26.4, dz), Color = m.color, Material = Enum.Material.Neon }, f)
 		end
+		part({ Size = Vector3.new(4, 3, 26), Position = c + Vector3.new(0, 27, 0), Color = C(95, 100, 130), Material = Enum.Material.SmoothPlastic }, f)
+		part({ Size = Vector3.new(4.2, 1, 24), Position = c + Vector3.new(0, 25.2, 0), Color = m.color, Material = Enum.Material.Neon, CanCollide = false }, f)
+		banner(CFrame.new(c + Vector3.new(-2.3, 20, 0)) * CFrame.Angles(0, math.rad(-90), 0), 18, 4, m.color:Lerp(Color3.new(0, 0, 0), 0.45), m.name:upper(), f)
+		local lbl = label(pad, ("⚔️ %s: step on the pad!"):format(m.name), m.color:Lerp(Color3.new(1, 1, 1), 0.4), 30, 12)
+		label(pad, m.desc, C(235, 235, 245), 24, 8.5)
+		local pe = Instance.new("ParticleEmitter")
+		pe.Color = ColorSequence.new(m.color)
+		pe.LightEmission = 1
+		pe.Speed = NumberRange.new(3, 6)
+		pe.Lifetime = NumberRange.new(1.5, 2.5)
+		pe.Rate = 25
+		pe.Size = NumberSequence.new(0.4, 0)
+		pe.EmissionDirection = Enum.NormalId.Top
+		pe.Parent = pad
+		World.pads[mode] = { part = pad, label = lbl }
 	end
-	local podium = part({ Name = "TeamPodium", Size = Vector3.new(6, 3, 4), Position = hx + Vector3.new(0, 2.9, 14), Color = C(255, 200, 60), Material = Enum.Material.Metal }, f)
-	local tp = Instance.new("ProximityPrompt")
-	tp.Name = "Team"
-	tp.ActionText = "Manage Team"
-	tp.ObjectText = "Hero Roster"
-	tp.HoldDuration = 0
-	tp.MaxActivationDistance = 12
-	tp.RequiresLineOfSight = false
-	tp.Parent = podium
+	if World.pads.normal then World.playPad = World.pads.normal.part end
 
-	-- city all around
-	skyline(Vector3.zero, 175, 235, 34, f)
-	for i = 1, 22 do
-		local a = i / 22 * math.pi * 2
-		tree(Vector3.new(math.cos(a) * (72 + math.random(0, 10)), 0, math.sin(a) * (72 + math.random(0, 10))), f)
+	-- HALL OF HEROES (north): the best heroes on pedestals
+	local hx = Vector3.new(0, 0, -105)
+	part({ Size = Vector3.new(100, 1.6, 46), Position = hx + Vector3.new(0, 0.8, 0), Color = C(60, 55, 80), Material = Enum.Material.Slate }, f)
+	part({ Size = Vector3.new(100, 30, 3), Position = hx + Vector3.new(0, 16, -22), Color = C(70, 62, 95), Material = Enum.Material.Marble }, f)
+	part({ Size = Vector3.new(104, 3, 50), Position = hx + Vector3.new(0, 32, -1), Color = C(90, 80, 120), Material = Enum.Material.Marble }, f)
+	for x = -46, 46, 15.33 do
+		column(hx + Vector3.new(x, 1.6, 20), 30, C(235, 230, 245), f)
 	end
-	for i = 1, 12 do
-		local a = i / 12 * math.pi * 2 + 0.26
-		lamp(Vector3.new(math.cos(a) * 62, 0, math.sin(a) * 62), f)
+	banner(CFrame.new(hx + Vector3.new(0, 24, -20.2)), 40, 7, C(150, 30, 60), "🦸 HALL OF HEROES", f)
+	local stars = {}
+	for _, h in Config.Heroes do
+		if h.rarity >= 5 then table.insert(stars, h) end
 	end
+	table.sort(stars, function(a, b)
+		return a.rarity > b.rarity
+	end)
+	local count = math.min(#stars, 10)
+	for i = 1, count do
+		local h = stars[i]
+		local x = (i - (count + 1) / 2) * 9
+		local rc = Config.Rarities[h.rarity].color
+		local ped = part({ Size = Vector3.new(2, 6, 6), CFrame = CFrame.new(hx + Vector3.new(x, 2.6, -6)) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(40, 40, 50), Material = Enum.Material.Marble }, f)
+		part({ Size = Vector3.new(0.3, 6.4, 6.4), CFrame = ped.CFrame * CFrame.new(1.05, 0, 0), Shape = Enum.PartType.Cylinder, Color = rc, Material = Enum.Material.Neon, CanCollide = false }, f)
+		hallSpots[h.id] = { top = hx + Vector3.new(x, 3.6, -6), folder = f, color = rc }
+	end
+	local podium = part({ Name = "TeamPodium", Size = Vector3.new(8, 3, 5), Position = hx + Vector3.new(0, 3.1, 14), Color = gold, Material = Enum.Material.Metal }, f)
+	prompt(podium, "Bag", "Open Bag", "Your Heroes & Team", 14)
+	label(podium, "🎒 YOUR HEROES", C(255, 230, 150), 16, 5)
+
+	-- HERO PASS TOWER and DAILY CHEST (south-west)
+	local tx = Vector3.new(-62, 0, 88)
+	part({ Size = Vector3.new(16, 1, 16), Position = tx + Vector3.new(0, 0.5, 0), Color = C(200, 190, 175), Material = Enum.Material.Cobblestone }, f)
+	part({ Size = Vector3.new(36, 10, 10), CFrame = CFrame.new(tx + Vector3.new(0, 18, 0)) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = C(130, 30, 50), Material = Enum.Material.Brick }, f)
+	part({ Size = Vector3.new(4, 12, 12), CFrame = CFrame.new(tx + Vector3.new(0, 37, 0)) * CFrame.Angles(0, 0, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = gold, Material = Enum.Material.Metal }, f)
+	local passCore = part({ Size = Vector3.new(4, 4, 4), Position = tx + Vector3.new(0, 41, 0), Shape = Enum.PartType.Ball, Color = C(255, 80, 216), Material = Enum.Material.Neon }, f)
+	local pl2 = Instance.new("PointLight")
+	pl2.Color = C(255, 80, 216)
+	pl2.Range = 30
+	pl2.Parent = passCore
+	local passDoor = part({ Size = Vector3.new(5, 8, 1), Position = tx + Vector3.new(0, 4.5, 5.2), Color = C(60, 30, 20), Material = Enum.Material.Wood }, f)
+	prompt(passDoor, "Pass", "Hero Pass", "50 Tiers of Rewards", 14)
+	label(passCore, "🎫 HERO PASS", C(255, 160, 230), 22, 6)
+	local chest = part({ Size = Vector3.new(4, 3, 3), Position = tx + Vector3.new(10, 2.5, 6), Color = C(150, 90, 40), Material = Enum.Material.Wood }, f)
+	part({ Size = Vector3.new(4.2, 0.6, 3.2), Position = tx + Vector3.new(10, 3.4, 6), Color = gold, Material = Enum.Material.Metal }, f)
+	prompt(chest, "Daily", "Daily Reward", "Login Chest", 12)
+	label(chest, "🎁 DAILY", C(255, 230, 150), 10, 3.5)
+
+	-- TRADING MARKET (south-east): stalls with awnings and the trade booth
+	local mx = Vector3.new(62, 0, 88)
+	part({ Size = Vector3.new(44, 0.6, 34), Position = mx + Vector3.new(0, 0.3, 0), Color = C(180, 150, 120), Material = Enum.Material.WoodPlanks }, f)
+	local awnings = { C(230, 70, 70), C(70, 150, 230), C(250, 200, 60), C(90, 200, 120) }
+	for i = 0, 3 do
+		local sp = mx + Vector3.new(-15 + i * 10, 0, -10)
+		part({ Size = Vector3.new(8, 3, 4), Position = sp + Vector3.new(0, 2, 0), Color = C(140, 95, 60), Material = Enum.Material.Wood }, f)
+		for _, dx in { -3.6, 3.6 } do
+			part({ Size = Vector3.new(0.5, 8, 0.5), Position = sp + Vector3.new(dx, 4, 1.8), Color = C(120, 80, 50), Material = Enum.Material.Wood }, f)
+		end
+		part({ Size = Vector3.new(8.6, 0.4, 5), CFrame = CFrame.new(sp + Vector3.new(0, 8.2, 0.8)) * CFrame.Angles(math.rad(-12), 0, 0), Color = awnings[i + 1], Material = Enum.Material.Fabric }, f)
+	end
+	local booth = part({ Name = "TradeBooth", Size = Vector3.new(10, 4, 4), Position = mx + Vector3.new(0, 2.3, 8), Color = C(255, 200, 60), Material = Enum.Material.Metal }, f)
+	prompt(booth, "Trade", "Trade Heroes", "Trading Booth", 16)
+	label(booth, "🤝 TRADING", C(255, 240, 160), 18, 6)
+
+	-- CODES KIOSK near spawn
+	local kiosk = part({ Name = "CodesKiosk", Size = Vector3.new(3, 6, 2), Position = Vector3.new(26, 3, 52), Color = C(40, 50, 90), Material = Enum.Material.SmoothPlastic }, f)
+	part({ Size = Vector3.new(2.4, 2, 0.2), Position = Vector3.new(26, 4.6, 50.9), Color = C(90, 255, 200), Material = Enum.Material.Neon, CanCollide = false }, f)
+	prompt(kiosk, "Codes", "Enter a Code", "Codes", 12)
+	label(kiosk, "🔑 CODES", C(150, 255, 220), 10, 4.5)
+
+	-- LEADERBOARDS
+	World.boards.wins = board(CFrame.lookAt(Vector3.new(-50, 0, -56), Vector3.new(0, 0, 0)) * CFrame.Angles(0, math.pi, 0), "🏆 MOST WINS", C(255, 214, 90), f)
+	World.boards.endless = board(CFrame.lookAt(Vector3.new(50, 0, -56), Vector3.new(0, 0, 0)) * CFrame.Angles(0, math.pi, 0), "♾️ ENDLESS BEST", C(120, 200, 255), f)
+	World.boards.devs = board(CFrame.lookAt(Vector3.new(0, 0, 118), Vector3.new(0, 0, 0)) * CFrame.Angles(0, math.pi, 0), "🛠️ DEV TEAM", C(255, 120, 220), f)
+
+	-- park: trees, flower beds, benches, lamps
+	for i = 1, 26 do
+		local a = i / 26 * math.pi * 2
+		local r = 78 + math.random(0, 10)
+		local p = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+		local clear = math.abs(p.X) < 14 or math.abs(p.Z) < 14
+		if not clear then tree(p, f) end
+	end
+	for i = 1, 8 do
+		local a = i / 8 * math.pi * 2 + math.pi / 8
+		local p = Vector3.new(math.cos(a) * 50, 0, math.sin(a) * 50)
+		flowers(p, f)
+		bench(CFrame.lookAt(Vector3.new(math.cos(a) * 44, 0, math.sin(a) * 44), Vector3.zero) * CFrame.Angles(0, math.pi, 0), f)
+	end
+	for i = 1, 16 do
+		local a = i / 16 * math.pi * 2 + 0.2
+		lamp(Vector3.new(math.cos(a) * 66, 0, math.sin(a) * 66), f)
+	end
+	skyline(Vector3.zero, 185, 240, 40, f)
 	-- invisible walls so nobody walks off the map
 	for _, w in { { Vector3.new(0, 30, 262), Vector3.new(524, 60, 4) }, { Vector3.new(0, 30, -262), Vector3.new(524, 60, 4) }, { Vector3.new(262, 30, 0), Vector3.new(4, 60, 524) }, { Vector3.new(-262, 30, 0), Vector3.new(4, 60, 524) } } do
 		part({ Size = w[2], Position = w[1], Transparency = 1 }, f)
@@ -349,7 +598,72 @@ local function buildArena(root: Folder)
 	World.arenaSpawn = CFrame.new(A + Vector3.new(0, 4, 86))
 	-- trees and buildings outside the field
 	skyline(A, 140, 190, 26, f)
-	for i = 1, 30 do
+	for _ = 1, 40 do
+		local x = math.random(-104, 104)
+		local z = math.random(-94, 94)
+		if math.abs(x) > 94 or math.abs(z) > 86 then
+			if math.random() < 0.5 then
+				part({ Size = Vector3.new(math.random(2, 4), math.random(2, 3), math.random(2, 4)), CFrame = CFrame.new(A + Vector3.new(x, 1, z)) * CFrame.Angles(0, math.random() * 6, math.random() * 0.4), Color = C(120, 120, 128), Material = Enum.Material.Slate }, f)
+			else
+				part({ Size = Vector3.one * math.random(3, 5), Position = A + Vector3.new(x, 1.2, z), Shape = Enum.PartType.Ball, Color = C(70, 140 + math.random(0, 40), 70), Material = Enum.Material.Grass }, f)
+			end
+		end
+	end
+	for i = 2, #World.path do
+		local a, b = World.path[i - 1], World.path[i]
+		local mid = (a + b) / 2
+		local side = (b - a).Unit:Cross(Vector3.yAxis)
+		lamp(mid + side * 8.5 - Vector3.new(0, 0.1, 0), f)
+	end
+	-- grass patches, flower beds and rocks on the field (kept off the road)
+	local function roadDist(q: Vector3): number
+		local best = math.huge
+		for i = 2, #World.path do
+			local a, b = World.path[i - 1], World.path[i]
+			local ab = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+			local aq = Vector3.new(q.X - a.X, 0, q.Z - a.Z)
+			local t = math.clamp(aq:Dot(ab) / math.max(ab:Dot(ab), 1e-6), 0, 1)
+			best = math.min(best, (aq - ab * t).Magnitude)
+		end
+		return best
+	end
+	local greens = { C(98, 158, 80), C(120, 176, 92), C(104, 150, 74), C(130, 180, 100) }
+	for _ = 1, 70 do
+		local q = A + Vector3.new(math.random(-100, 100), 0, math.random(-90, 90))
+		local size = math.random(8, 18)
+		if roadDist(q) > size / 2 + 6 then
+			part({ Size = Vector3.new(0.12, size, size * (0.7 + math.random() * 0.6)), CFrame = CFrame.new(q + Vector3.new(0, 0.04, 0)) * CFrame.Angles(0, math.random() * 6, math.rad(90)), Shape = Enum.PartType.Cylinder, Color = greens[math.random(1, #greens)], Material = Enum.Material.Grass, CanCollide = false, CanQuery = false }, f)
+		end
+	end
+	local petals = { C(255, 90, 120), C(255, 210, 60), C(180, 110, 255), C(255, 255, 255), C(255, 140, 60), C(90, 170, 255) }
+	for _ = 1, 45 do
+		local q = A + Vector3.new(math.random(-98, 98), 0, math.random(-88, 88))
+		if roadDist(q) > 9 then
+			local col = petals[math.random(1, #petals)]
+			for _ = 1, math.random(3, 6) do
+				local o = q + Vector3.new(math.random(-15, 15) / 10, 0, math.random(-15, 15) / 10)
+				part({ Size = Vector3.new(0.2, 0.9, 0.2), Position = o + Vector3.new(0, 0.45, 0), Color = C(60, 130, 50), Material = Enum.Material.Grass, CanCollide = false, CanQuery = false }, f)
+				part({ Size = Vector3.one * 0.6, Position = o + Vector3.new(0, 1, 0), Shape = Enum.PartType.Ball, Color = col, Material = Enum.Material.SmoothPlastic, CanCollide = false, CanQuery = false }, f)
+			end
+		end
+	end
+	for _ = 1, 14 do
+		local q = A + Vector3.new(math.random(-98, 98), 0, math.random(-88, 88))
+		if roadDist(q) > 10 then
+			part({ Size = Vector3.new(math.random(2, 4), math.random(1, 2), math.random(2, 4)), CFrame = CFrame.new(q + Vector3.new(0, 0.5, 0)) * CFrame.Angles(math.random() * 0.3, math.random() * 6, math.random() * 0.3), Color = C(130, 130, 138), Material = Enum.Material.Slate, CanCollide = false, CanQuery = false }, f)
+		end
+	end
+	-- wooden fence around the field
+	for _, side in { { Vector3.new(0, 0, -98), Vector3.new(1, 0, 0), 216 }, { Vector3.new(0, 0, 98), Vector3.new(1, 0, 0), 216 }, { Vector3.new(-108, 0, 0), Vector3.new(0, 0, 1), 196 }, { Vector3.new(108, 0, 0), Vector3.new(0, 0, 1), 196 } } do
+		local c, dir, len = side[1], side[2], side[3]
+		for _, h in { 1.2, 2.6 } do
+			part({ Size = Vector3.new(0.5, 0.5, len), CFrame = CFrame.lookAt(A + c + Vector3.new(0, h, 0), A + c + Vector3.new(0, h, 0) + dir), Color = C(170, 120, 70), Material = Enum.Material.Wood, CanCollide = false }, f)
+		end
+		for k = -len / 2, len / 2, 8 do
+			part({ Size = Vector3.new(0.7, 3.4, 0.7), Position = A + c + dir * k + Vector3.new(0, 1.7, 0), Color = C(140, 95, 55), Material = Enum.Material.Wood, CanCollide = false }, f)
+		end
+	end
+	for _ = 1, 30 do
 		local x = math.random(-105, 105)
 		local z = ({ -92, 92 })[math.random(1, 2)]
 		if math.abs(z - 66) > 8 and math.abs(x) > 12 then tree(A + Vector3.new(x, 0, z + math.random(-3, 3)), f) end
@@ -390,13 +704,29 @@ function World.validSpot(pos: Vector3): (boolean, string?)
 	return true, nil
 end
 
-function World.build(heroTemplates: Folder)
+-- put a hero's model on its Hall of Heroes pedestal (if it has one)
+function World.showHero(h: any, template: Model)
+	local spot = hallSpots[h.id]
+	if not spot then return end
+	local m = template:Clone()
+	local lift = m:GetAttribute("Lift") or 3
+	m:PivotTo(CFrame.new(spot.top + Vector3.new(0, lift, 0)) * CFrame.Angles(0, math.pi, 0))
+	m.Parent = spot.folder
+	local root = m.PrimaryPart
+	if root then
+		local t = label(root, h.name, spot.color, 7, lift + 2.5)
+		t.Parent.MaxDistance = 70
+	end
+	Rig.play(m, "IdleAnim")
+end
+
+function World.build()
 	math.randomseed(7)
 	lighting()
 	local root = Instance.new("Folder")
 	root.Name = "Map"
 	root.Parent = workspace
-	buildLobby(root, heroTemplates)
+	buildLobby(root)
 	buildArena(root)
 	math.randomseed(os.time())
 end

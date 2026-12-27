@@ -1,55 +1,103 @@
--- Brick Heroes TD: server start-up. Builds hero models and the map, then wires up
--- summoning, teams, battles and saving.
+-- Brick Heroes TD: server start-up. Builds the map, dresses every hero in Roblox catalog
+-- items, then wires up the menus (Meta), battles (Match) and saving (Data).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 Players.CharacterAutoLoads = false
 
 local Config = require(ReplicatedStorage.Shared.Config)
-local Rig = require(ReplicatedStorage.Shared.Rig)
+local Catalog = require(script.Parent.Catalog)
 local World = require(script.Parent.World)
 local Data = require(script.Parent.Data)
 local Match = require(script.Parent.Match)
+local Meta = require(script.Parent.Meta)
 
 -- remotes
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
-for _, n in { "Notify", "Fx", "Hud", "Profile", "Result" } do
+for _, n in { "Notify", "Fx", "Hud", "Profile", "Result", "Trade" } do
 	local r = Instance.new("RemoteEvent")
 	r.Name = n
 	r.Parent = remotes
 end
-for _, n in { "GetProfile", "Summon", "SetTeam", "Place", "Upgrade", "Sell", "Info" } do
+for _, n in {
+	"GetProfile", "Summon", "SetTeam", "Craft", "Evolve", "ClaimPass", "ClaimLogin", "Redeem", "Leaderboard",
+	"TradeRequest", "TradeAnswer", "TradeOffer", "TradeReady", "TradeCancel",
+	"Place", "Upgrade", "Sell", "Info", "Ult", "Target", "Speed", "Skip",
+} do
 	local r = Instance.new("RemoteFunction")
 	r.Name = n
 	r.Parent = remotes
 end
 
--- build every hero once: server copy for battles, client copy for the menus
+-- hero and enemy models: real Roblox avatars dressed from the catalog (Catalog.luau).
+-- They load in the background; the server copy is for battles, the client copy for menus.
 local serverTpl = Instance.new("Folder")
 serverTpl.Name = "HeroTemplates"
+serverTpl.Parent = ServerStorage
+local enemyTpl = Instance.new("Folder")
+enemyTpl.Name = "EnemyTemplates"
+enemyTpl.Parent = ServerStorage
 local clientTpl = Instance.new("Folder")
 clientTpl.Name = "HeroModels"
-for _, h in Config.Heroes do
-	local ok, model = pcall(Rig.buildHero, h)
-	if ok then
-		model.Parent = serverTpl
-		model:Clone().Parent = clientTpl
-	else
-		warn("[BrickHeroes] Could not build hero", h.id, model)
-	end
-end
-serverTpl.Parent = ServerStorage
 clientTpl.Parent = ReplicatedStorage
+local clientEnemies = Instance.new("Folder")
+clientEnemies.Name = "EnemyModels"
+clientEnemies.Parent = ReplicatedStorage
 
-World.build(serverTpl)
-Match.init(remotes)
-remotes.Parent = ReplicatedStorage -- clients start once remotes exist
-
+-- the profile the client sees (with a couple of worked-out values added)
+local function view(p)
+	local v = table.clone(p)
+	v.loginDay, v.loginReady = Meta.loginState(p)
+	return v
+end
 local function push(plr: Player)
 	local p = Data.get(plr)
-	if p then (remotes.Profile :: RemoteEvent):FireClient(plr, p) end
+	if p then (remotes.Profile :: RemoteEvent):FireClient(plr, view(p)) end
 end
+
+World.build()
+Meta.init(remotes, push, Match.inMatch)
+Match.init(remotes, function(plr)
+	push(plr)
+	Meta.postScores(plr)
+end)
+
+task.spawn(function()
+	-- starters and the heroes already on players' teams first, so people can play straight away
+	local order, seen = {}, {}
+	local function add(id: string)
+		local h = Config.HeroById[id]
+		if h and not seen[id] then
+			seen[id] = true
+			table.insert(order, h)
+		end
+	end
+	for _, id in Config.STARTERS do
+		add(id)
+	end
+	for _, plr in Players:GetPlayers() do
+		local p = Data.get(plr)
+		if p then
+			for _, id in p.team do
+				add(id)
+			end
+		end
+	end
+	for _, h in Config.Heroes do
+		add(h.id)
+	end
+	Catalog.buildAll(order, Config.Enemies, function(h, model)
+		model.Parent = serverTpl
+		local c = model:Clone()
+		c.Parent = clientTpl
+		World.showHero(h, model)
+	end, function(_kind, model)
+		model.Parent = enemyTpl
+		model:Clone().Parent = clientEnemies
+	end)
+end)
+remotes.Parent = ReplicatedStorage -- clients start once remotes exist
 
 ------------------------------------------------------------------ players
 local function spawnChar(plr: Player)
@@ -74,11 +122,13 @@ local function setup(plr: Player)
 	end)
 	spawnChar(plr)
 	push(plr)
+	Meta.postScores(plr)
 end
 Players.PlayerAdded:Connect(setup)
 
 Players.PlayerRemoving:Connect(function(plr)
 	Match.removePlayer(plr)
+	Meta.playerLeft(plr)
 	Data.release(plr)
 end)
 
@@ -93,82 +143,23 @@ task.spawn(function()
 	end
 end)
 
------------------------------------------------------------------- summoning
-local byRarity: { [number]: { string } } = {}
-for _, h in Config.Heroes do
-	byRarity[h.rarity] = byRarity[h.rarity] or {}
-	table.insert(byRarity[h.rarity], h.id)
-end
-
-local function rollRarity(pity: number): number
-	if pity >= Config.PITY - 1 then
-		return math.random() < 0.15 and 6 or 5
-	end
-	local total = 0
-	for _, r in Config.Rarities do
-		total += r.weight
-	end
-	local x = math.random() * total
-	for i, r in Config.Rarities do
-		x -= r.weight
-		if x <= 0 then return i end
-	end
-	return 1
-end
-
-local function summonOne(p)
-	local r = rollRarity(p.pity)
-	while not byRarity[r] do
-		r -= 1
-	end
-	p.pity = r >= 5 and 0 or p.pity + 1
-	local pool = byRarity[r]
-	local id = pool[math.random(1, #pool)]
-	local dupe = (p.owned[id] or 0) > 0
-	p.owned[id] = (p.owned[id] or 0) + 1
-	p.summons = (p.summons or 0) + 1
-	return { id = id, dupe = dupe, stars = math.min(p.owned[id], 5) }
-end
-
-(remotes.Summon :: RemoteFunction).OnServerInvoke = function(plr, count)
-	local p = Data.get(plr)
-	if not p then return { ok = false, msg = "Still loading…" } end
-	count = count == 10 and 10 or 1
-	local cost = Config.SUMMON_COST * count
-	if p.gems < cost then return { ok = false, msg = ("You need 💎%d"):format(cost) } end
-	p.gems -= cost
-	local out = {}
-	for _ = 1, count do
-		table.insert(out, summonOne(p))
-	end
-	-- new heroes go straight onto the team if there is room
-	for _, r in out do
-		if #p.team < Config.TEAM_SIZE and not table.find(p.team, r.id) then table.insert(p.team, r.id) end
-	end
-	Data.mark(plr)
-	push(plr)
-	return { ok = true, results = out }
-end
-
-(remotes.SetTeam :: RemoteFunction).OnServerInvoke = function(plr, team)
-	local p = Data.get(plr)
-	if not p or type(team) ~= "table" then return false end
-	if Match.inMatch(plr) then return false end
-	local clean = {}
-	for _, id in team do
-		if type(id) == "string" and p.owned[id] and not table.find(clean, id) and #clean < Config.TEAM_SIZE then
-			table.insert(clean, id)
+-- leaderboards in the lobby
+task.spawn(function()
+	task.wait(5)
+	while true do
+		local ok, lb = pcall(Meta.leaderboard)
+		if ok then
+			World.setBoard("wins", lb.wins, "wins")
+			World.setBoard("endless", lb.endless, "waves")
+			World.setBoard("devs", lb.devs, "wins")
 		end
+		task.wait(90)
 	end
-	if #clean == 0 then return false end
-	p.team = clean
-	Data.mark(plr)
-	push(plr)
-	return true
-end
+end);
 
 (remotes.GetProfile :: RemoteFunction).OnServerInvoke = function(plr)
-	return Data.get(plr)
+	local p = Data.get(plr)
+	return p and view(p)
 end
 
 ------------------------------------------------------------------ battle actions
@@ -176,17 +167,26 @@ end
 	if type(id) ~= "string" or typeof(pos) ~= "Vector3" then return false, "Bad request" end
 	return Match.place(plr, id, pos)
 end
-(remotes.Upgrade :: RemoteFunction).OnServerInvoke = function(plr, uid)
-	if type(uid) ~= "number" then return false end
-	return Match.upgrade(plr, uid)
+(remotes.Upgrade :: RemoteFunction).OnServerInvoke = function(plr, uid, path)
+	return Match.upgrade(plr, uid, path)
 end
 (remotes.Sell :: RemoteFunction).OnServerInvoke = function(plr, uid)
-	if type(uid) ~= "number" then return false end
 	return Match.sell(plr, uid)
 end
 (remotes.Info :: RemoteFunction).OnServerInvoke = function(plr, uid)
-	if type(uid) ~= "number" then return nil end
 	return Match.info(plr, uid)
+end
+(remotes.Ult :: RemoteFunction).OnServerInvoke = function(plr, uid)
+	return Match.ult(plr, uid)
+end
+(remotes.Target :: RemoteFunction).OnServerInvoke = function(plr, uid)
+	return Match.target(plr, uid)
+end
+(remotes.Speed :: RemoteFunction).OnServerInvoke = function(plr)
+	return Match.setSpeed(plr)
+end
+(remotes.Skip :: RemoteFunction).OnServerInvoke = function(plr)
+	return Match.skip(plr)
 end
 
 -- players who joined before the map finished
