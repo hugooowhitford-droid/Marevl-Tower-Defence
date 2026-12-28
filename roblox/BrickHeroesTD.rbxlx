@@ -9798,6 +9798,16 @@ return Stats
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ScriptContext = game:GetService("ScriptContext")
+
+-- In Studio, pass server script errors to the players' screens so they're easy to spot while testing
+-- (the client shows them as red messages). Connected first, so even a failed require is reported.
+if RunService:IsStudio() then
+	ScriptContext.Error:Connect(function(message: string, trace: string)
+		local line = string.match(trace or "", "[%w_]+:%d+") or ""
+		ReplicatedStorage:SetAttribute("ServerError", string.sub(line .. " " .. tostring(message), 1, 300))
+	end)
+end
 
 local Config = require(ReplicatedStorage.Modules.Config)
 local Managers = script.Parent:WaitForChild("Managers")
@@ -9814,7 +9824,16 @@ local ProfileRE = Remotes:WaitForChild("Profile") :: RemoteEvent
 local MatchRE = Remotes:WaitForChild("Match") :: RemoteEvent
 local NotifyRE = Remotes:WaitForChild("Notify") :: RemoteEvent
 
-local lobbySpawn = LobbyBuilder.build(workspace)
+-- build the plaza. A failure here must never stop the server from answering players.
+local lobbySpawn = Vector3.new(0, 3.2, 52)
+do
+	local ok, spawnOrErr = pcall(LobbyBuilder.build, workspace)
+	if ok and typeof(spawnOrErr) == "Vector3" then
+		lobbySpawn = spawnOrErr
+	elseif not ok then
+		warn("[BrickHeroesTD] building the plaza failed:", spawnOrErr)
+	end
+end
 
 local matches: { [number]: any } = {}
 local matchOf: { [Player]: any } = {}
@@ -9856,7 +9875,11 @@ local function push(plr: Player)
 	pushQueued[plr] = true
 	task.defer(function()
 		pushQueued[plr] = nil
-		local v = profileView(plr)
+		local ok, v = pcall(profileView, plr)
+		if not ok then
+			warn("[BrickHeroesTD] profile view failed:", v)
+			return
+		end
 		if v and plr.Parent == Players then
 			ProfileRE:FireClient(plr, v)
 		end
@@ -10034,6 +10057,9 @@ local handlers: { [string]: (Player, any, any, any, any) -> (boolean, any) } = {
 	profile = function(plr)
 		return true, profileView(plr)
 	end,
+	ping = function()
+		return true, "pong"
+	end,
 	summon = function(plr, banner, count)
 		if matchOf[plr] then
 			return false, "Finish your battle first."
@@ -10156,7 +10182,11 @@ local function onJoin(plr: Player)
 			end
 		end)
 	end)
-	local p = Data.load(plr)
+	local ok, p = pcall(Data.load, plr)
+	if not ok then
+		warn("[BrickHeroesTD] loading", plr.Name, "failed:", p)
+		p = Data.offline(plr, "Your save couldn't be loaded, so this session won't be saved. Rejoin to try again.")
+	end
 	if not p or plr.Parent ~= Players then
 		return
 	end
@@ -11115,6 +11145,23 @@ function Data.load(plr: Player)
 	return profiles[plr]
 end
 
+-- a fresh profile that is never saved (used when loading crashed)
+function Data.offline(plr: Player, why: string): any
+	local s = sess[plr]
+	if not s then
+		s = { key = "p_" .. plr.UserId, off = true, ver = 0, savedVer = 0, saving = false, lastWrite = 0, lastSave = 0, timer = false, final = false }
+		sess[plr] = s
+	end
+	s.off = true
+	s.why = why
+	if not profiles[plr] then
+		local ok, p = pcall(clean, Data.fresh())
+		profiles[plr] = ok and p or Data.fresh()
+	end
+	setState(plr, "off", why)
+	return profiles[plr]
+end
+
 function Data.get(plr: Player)
 	return profiles[plr]
 end
@@ -11874,11 +11921,20 @@ end
 -- enemies: id u32, distance u16 (0.1 stud), hp u8, flags u8
 local FLAG_STUN, FLAG_SLOW, FLAG_SHIELD, FLAG_HIDDEN, FLAG_BURN, FLAG_POISON = 1, 2, 4, 8, 16, 32
 
-function Match:snapshot(): buffer
+-- Unreliable remote events drop anything over 900 bytes, so big waves go out in chunks of 96 enemies
+-- (768 bytes each). The client updates whichever enemies a chunk contains.
+local CHUNK = 96
+function Match:snapshot(): { buffer }
+	local chunks = {}
 	local n = #self.foes
-	local b = buffer.create(n * 8)
+	local b = buffer.create(math.min(n, CHUNK) * 8)
 	for i, f in self.foes do
-		local o = (i - 1) * 8
+		local k = (i - 1) % CHUNK
+		if k == 0 and i > 1 then
+			table.insert(chunks, b)
+			b = buffer.create(math.min(n - i + 1, CHUNK) * 8)
+		end
+		local o = k * 8
 		buffer.writeu32(b, o, f.id)
 		buffer.writeu16(b, o + 4, math.clamp(math.floor(f.d * 10), 0, 65535))
 		buffer.writeu8(b, o + 6, math.clamp(math.ceil(f.hp / f.maxHp * 255), 0, 255))
@@ -11903,7 +11959,8 @@ function Match:snapshot(): buffer
 		end
 		buffer.writeu8(b, o + 7, fl)
 	end
-	return b
+	table.insert(chunks, b)
+	return chunks
 end
 
 function Match:hud(plr: Player): { [string]: any }
@@ -11941,7 +11998,9 @@ function Match:send()
 		local priv = self.private[plr]
 		self.private[plr] = nil
 		local hud = self:hud(plr)
-		TickRE:FireClient(plr, self.id, t, snap)
+		for _, chunk in snap do
+			TickRE:FireClient(plr, self.id, t, chunk)
+		end
 		MatchRE:FireClient(plr, "batch", { ev = shared, pv = priv, dn = dn, hud = hud })
 	end
 end
@@ -13798,9 +13857,11 @@ end
 local function muzzle(u: Unit): Vector3
 	local m = u.model
 	if m then
-		local a = m:FindFirstChild("Muzzle", true) :: Attachment?
-		if a then
+		local a = m:FindFirstChild("Muzzle", true)
+		if a and a:IsA("Attachment") then
 			return a.WorldPosition
+		elseif a and a:IsA("BasePart") then
+			return a.Position
 		end
 		local h = m:GetAttribute("Height") or 6
 		return u.pos + V3(0, h * 0.6, 0)
@@ -15385,7 +15446,12 @@ function drawRight()
 	UI.list(right, 8)
 	local ch = Config.ChapterById[selChapter]
 	UI.text(right, { Text = ch.name, Size = UDim2.new(1, 0, 0, 34), MaxText = 28, LayoutOrder = 1 })
-	UI.para(right, ch.intro or "", 14, C(205, 212, 240), { LayoutOrder = 2 })
+	-- the story intro is a list of lines
+	local intro = ch.intro
+	if type(intro) == "table" then
+		intro = table.concat(intro, "\n\n")
+	end
+	UI.para(right, tostring(intro or ""), 14, C(205, 212, 240), { LayoutOrder = 2 })
 	-- modes
 	local modes = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 3 }, right)
 	UI.list(modes, 6, true)
@@ -16515,7 +16581,8 @@ function UI.heroView(parent: Instance, id: string, opts: { [string]: any }?): Vi
 		model:SetAttribute("Evo", true)
 	end
 	local height = model:GetAttribute("Height") or 6
-	model:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, math.pi + (o.turn or 0.45), 0))
+	-- heroes face -Z and the camera sits on the -Z side, so turn = 0 looks straight at us
+	model:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, o.turn or 0.45, 0))
 	if o.dark then
 		for _, p in model:GetDescendants() do
 			if p:IsA("BasePart") then
@@ -16831,6 +16898,7 @@ return UI
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local StarterGui = game:GetService("StarterGui")
+local RunService = game:GetService("RunService")
 
 local Controllers = script.Parent:WaitForChild("ClientControllers")
 local UI = require(Controllers:WaitForChild("UIKit"))
@@ -16843,6 +16911,63 @@ local _Summon = require(Controllers:WaitForChild("SummonUI"))
 
 local new, C = UI.new, UI.C
 local me = Players.LocalPlayer
+
+-- In Studio, show script errors (ours and the server's) as red messages, once each, so problems are
+-- visible without opening the Output window
+if RunService:IsStudio() then
+	local shown: { [string]: boolean } = {}
+	local box: Frame? = nil
+	local count = 0
+	local function showError(where: string, message: string)
+		local key = where .. message
+		if shown[key] or count >= 6 then
+			return
+		end
+		shown[key] = true
+		count += 1
+		if not box then
+			local g = new("ScreenGui", { Name = "StudioErrors", ResetOnSpawn = false, DisplayOrder = 60, IgnoreGuiInset = true }, UI.pg)
+			local f = new("Frame", {
+				BackgroundColor3 = C(40, 0, 0),
+				BackgroundTransparency = 0.15,
+				Size = UDim2.new(0.5, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 10, 1, -10),
+			}, g)
+			UI.round(f, 8)
+			UI.pad(f, 8)
+			UI.list(f, 4)
+			UI.text(f, { Text = "Script errors (only shown in Studio). Send me a screenshot of this box:", TextColor3 = C(255, 200, 200), Size = UDim2.new(1, 0, 0, 18), MaxText = 16, LayoutOrder = 0 })
+			box = f
+		end
+		new("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Font = Enum.Font.Code,
+			TextSize = 14,
+			TextColor3 = C(255, 110, 110),
+			Text = where .. ": " .. string.sub(message, 1, 300),
+			LayoutOrder = count,
+		}, box)
+	end
+	game:GetService("ScriptContext").Error:Connect(function(message: string, trace: string)
+		local line = string.match(trace or "", "[%w_]+:%d+") or ""
+		showError("Client", line .. " " .. tostring(message))
+	end)
+	local RS = game:GetService("ReplicatedStorage")
+	local function serverError()
+		local e = RS:GetAttribute("ServerError")
+		if type(e) == "string" then
+			showError("Server", e)
+		end
+	end
+	RS:GetAttributeChangedSignal("ServerError"):Connect(serverError)
+	serverError()
+end
 
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -16916,8 +17041,16 @@ local function titleScreen()
 	local tip = UI.text(bg, { Text = "Loading your heroes…", TextColor3 = C(200, 205, 240), Size = UDim2.new(0.6, 0, 0, 24), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -118), MaxText = 20 })
 	UI.setEnabled(play, false)
 	task.spawn(function()
+		local waited = 0
 		while not UI.profile do
-			task.wait(0.2)
+			task.wait(0.25)
+			waited += 0.25
+			if waited == 15 then
+				tip.Text = "Still loading your heroes…"
+			elseif waited == 30 then
+				tip.Text = RunService:IsStudio() and "The server isn't answering. Check View > Output for a red error."
+					or "The server isn't answering. Try rejoining."
+			end
 		end
 		tip.Text = "The Gloom is coming. Assemble your team!"
 		UI.setEnabled(play, true)
@@ -16947,11 +17080,18 @@ local function titleScreen()
 	end)
 end
 
--- ask for the profile in case the server's first push arrived before we were listening
+-- ask for the profile too (the server also pushes it once the save has loaded); keep asking
+-- every few seconds until it arrives, one request at a time
 task.spawn(function()
-	local ok, v = UI.call("profile")
-	if ok and v then
-		UI.applyView(v)
+	while not UI.profile do
+		local ok, v = UI.call("profile")
+		if ok and type(v) == "table" and not UI.profile then
+			UI.applyView(v)
+		end
+		if UI.profile then
+			break
+		end
+		task.wait(3)
 	end
 end)
 

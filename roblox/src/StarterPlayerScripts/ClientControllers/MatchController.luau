@@ -457,9 +457,11 @@ end
 local function muzzle(u: Unit): Vector3
 	local m = u.model
 	if m then
-		local a = m:FindFirstChild("Muzzle", true) :: Attachment?
-		if a then
+		local a = m:FindFirstChild("Muzzle", true)
+		if a and a:IsA("Attachment") then
 			return a.WorldPosition
+		elseif a and a:IsA("BasePart") then
+			return a.Position
 		end
 		local h = m:GetAttribute("Height") or 6
 		return u.pos + V3(0, h * 0.6, 0)

@@ -226,6 +226,23 @@ function Data.load(plr: Player)
 	return profiles[plr]
 end
 
+-- a fresh profile that is never saved (used when loading crashed)
+function Data.offline(plr: Player, why: string): any
+	local s = sess[plr]
+	if not s then
+		s = { key = "p_" .. plr.UserId, off = true, ver = 0, savedVer = 0, saving = false, lastWrite = 0, lastSave = 0, timer = false, final = false }
+		sess[plr] = s
+	end
+	s.off = true
+	s.why = why
+	if not profiles[plr] then
+		local ok, p = pcall(clean, Data.fresh())
+		profiles[plr] = ok and p or Data.fresh()
+	end
+	setState(plr, "off", why)
+	return profiles[plr]
+end
+
 function Data.get(plr: Player)
 	return profiles[plr]
 end

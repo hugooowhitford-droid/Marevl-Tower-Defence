@@ -172,11 +172,20 @@ end
 -- enemies: id u32, distance u16 (0.1 stud), hp u8, flags u8
 local FLAG_STUN, FLAG_SLOW, FLAG_SHIELD, FLAG_HIDDEN, FLAG_BURN, FLAG_POISON = 1, 2, 4, 8, 16, 32
 
-function Match:snapshot(): buffer
+-- Unreliable remote events drop anything over 900 bytes, so big waves go out in chunks of 96 enemies
+-- (768 bytes each). The client updates whichever enemies a chunk contains.
+local CHUNK = 96
+function Match:snapshot(): { buffer }
+	local chunks = {}
 	local n = #self.foes
-	local b = buffer.create(n * 8)
+	local b = buffer.create(math.min(n, CHUNK) * 8)
 	for i, f in self.foes do
-		local o = (i - 1) * 8
+		local k = (i - 1) % CHUNK
+		if k == 0 and i > 1 then
+			table.insert(chunks, b)
+			b = buffer.create(math.min(n - i + 1, CHUNK) * 8)
+		end
+		local o = k * 8
 		buffer.writeu32(b, o, f.id)
 		buffer.writeu16(b, o + 4, math.clamp(math.floor(f.d * 10), 0, 65535))
 		buffer.writeu8(b, o + 6, math.clamp(math.ceil(f.hp / f.maxHp * 255), 0, 255))
@@ -201,7 +210,8 @@ function Match:snapshot(): buffer
 		end
 		buffer.writeu8(b, o + 7, fl)
 	end
-	return b
+	table.insert(chunks, b)
+	return chunks
 end
 
 function Match:hud(plr: Player): { [string]: any }
@@ -239,7 +249,9 @@ function Match:send()
 		local priv = self.private[plr]
 		self.private[plr] = nil
 		local hud = self:hud(plr)
-		TickRE:FireClient(plr, self.id, t, snap)
+		for _, chunk in snap do
+			TickRE:FireClient(plr, self.id, t, chunk)
+		end
 		MatchRE:FireClient(plr, "batch", { ev = shared, pv = priv, dn = dn, hud = hud })
 	end
 end

@@ -226,7 +226,8 @@ function UI.heroView(parent: Instance, id: string, opts: { [string]: any }?): Vi
 		model:SetAttribute("Evo", true)
 	end
 	local height = model:GetAttribute("Height") or 6
-	model:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, math.pi + (o.turn or 0.45), 0))
+	-- heroes face -Z and the camera sits on the -Z side, so turn = 0 looks straight at us
+	model:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, o.turn or 0.45, 0))
 	if o.dark then
 		for _, p in model:GetDescendants() do
 			if p:IsA("BasePart") then

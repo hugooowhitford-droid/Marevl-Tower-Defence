@@ -4,6 +4,16 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ScriptContext = game:GetService("ScriptContext")
+
+-- In Studio, pass server script errors to the players' screens so they're easy to spot while testing
+-- (the client shows them as red messages). Connected first, so even a failed require is reported.
+if RunService:IsStudio() then
+	ScriptContext.Error:Connect(function(message: string, trace: string)
+		local line = string.match(trace or "", "[%w_]+:%d+") or ""
+		ReplicatedStorage:SetAttribute("ServerError", string.sub(line .. " " .. tostring(message), 1, 300))
+	end)
+end
 
 local Config = require(ReplicatedStorage.Modules.Config)
 local Managers = script.Parent:WaitForChild("Managers")
@@ -20,7 +30,16 @@ local ProfileRE = Remotes:WaitForChild("Profile") :: RemoteEvent
 local MatchRE = Remotes:WaitForChild("Match") :: RemoteEvent
 local NotifyRE = Remotes:WaitForChild("Notify") :: RemoteEvent
 
-local lobbySpawn = LobbyBuilder.build(workspace)
+-- build the plaza. A failure here must never stop the server from answering players.
+local lobbySpawn = Vector3.new(0, 3.2, 52)
+do
+	local ok, spawnOrErr = pcall(LobbyBuilder.build, workspace)
+	if ok and typeof(spawnOrErr) == "Vector3" then
+		lobbySpawn = spawnOrErr
+	elseif not ok then
+		warn("[BrickHeroesTD] building the plaza failed:", spawnOrErr)
+	end
+end
 
 local matches: { [number]: any } = {}
 local matchOf: { [Player]: any } = {}
@@ -62,7 +81,11 @@ local function push(plr: Player)
 	pushQueued[plr] = true
 	task.defer(function()
 		pushQueued[plr] = nil
-		local v = profileView(plr)
+		local ok, v = pcall(profileView, plr)
+		if not ok then
+			warn("[BrickHeroesTD] profile view failed:", v)
+			return
+		end
 		if v and plr.Parent == Players then
 			ProfileRE:FireClient(plr, v)
 		end
@@ -240,6 +263,9 @@ local handlers: { [string]: (Player, any, any, any, any) -> (boolean, any) } = {
 	profile = function(plr)
 		return true, profileView(plr)
 	end,
+	ping = function()
+		return true, "pong"
+	end,
 	summon = function(plr, banner, count)
 		if matchOf[plr] then
 			return false, "Finish your battle first."
@@ -362,7 +388,11 @@ local function onJoin(plr: Player)
 			end
 		end)
 	end)
-	local p = Data.load(plr)
+	local ok, p = pcall(Data.load, plr)
+	if not ok then
+		warn("[BrickHeroesTD] loading", plr.Name, "failed:", p)
+		p = Data.offline(plr, "Your save couldn't be loaded, so this session won't be saved. Rejoin to try again.")
+	end
 	if not p or plr.Parent ~= Players then
 		return
 	end

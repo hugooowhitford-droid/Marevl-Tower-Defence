@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local StarterGui = game:GetService("StarterGui")
+local RunService = game:GetService("RunService")
 
 local Controllers = script.Parent:WaitForChild("ClientControllers")
 local UI = require(Controllers:WaitForChild("UIKit"))
@@ -16,6 +17,63 @@ local _Summon = require(Controllers:WaitForChild("SummonUI"))
 
 local new, C = UI.new, UI.C
 local me = Players.LocalPlayer
+
+-- In Studio, show script errors (ours and the server's) as red messages, once each, so problems are
+-- visible without opening the Output window
+if RunService:IsStudio() then
+	local shown: { [string]: boolean } = {}
+	local box: Frame? = nil
+	local count = 0
+	local function showError(where: string, message: string)
+		local key = where .. message
+		if shown[key] or count >= 6 then
+			return
+		end
+		shown[key] = true
+		count += 1
+		if not box then
+			local g = new("ScreenGui", { Name = "StudioErrors", ResetOnSpawn = false, DisplayOrder = 60, IgnoreGuiInset = true }, UI.pg)
+			local f = new("Frame", {
+				BackgroundColor3 = C(40, 0, 0),
+				BackgroundTransparency = 0.15,
+				Size = UDim2.new(0.5, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 10, 1, -10),
+			}, g)
+			UI.round(f, 8)
+			UI.pad(f, 8)
+			UI.list(f, 4)
+			UI.text(f, { Text = "Script errors (only shown in Studio). Send me a screenshot of this box:", TextColor3 = C(255, 200, 200), Size = UDim2.new(1, 0, 0, 18), MaxText = 16, LayoutOrder = 0 })
+			box = f
+		end
+		new("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Font = Enum.Font.Code,
+			TextSize = 14,
+			TextColor3 = C(255, 110, 110),
+			Text = where .. ": " .. string.sub(message, 1, 300),
+			LayoutOrder = count,
+		}, box)
+	end
+	game:GetService("ScriptContext").Error:Connect(function(message: string, trace: string)
+		local line = string.match(trace or "", "[%w_]+:%d+") or ""
+		showError("Client", line .. " " .. tostring(message))
+	end)
+	local RS = game:GetService("ReplicatedStorage")
+	local function serverError()
+		local e = RS:GetAttribute("ServerError")
+		if type(e) == "string" then
+			showError("Server", e)
+		end
+	end
+	RS:GetAttributeChangedSignal("ServerError"):Connect(serverError)
+	serverError()
+end
 
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -89,8 +147,16 @@ local function titleScreen()
 	local tip = UI.text(bg, { Text = "Loading your heroes…", TextColor3 = C(200, 205, 240), Size = UDim2.new(0.6, 0, 0, 24), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -118), MaxText = 20 })
 	UI.setEnabled(play, false)
 	task.spawn(function()
+		local waited = 0
 		while not UI.profile do
-			task.wait(0.2)
+			task.wait(0.25)
+			waited += 0.25
+			if waited == 15 then
+				tip.Text = "Still loading your heroes…"
+			elseif waited == 30 then
+				tip.Text = RunService:IsStudio() and "The server isn't answering. Check View > Output for a red error."
+					or "The server isn't answering. Try rejoining."
+			end
 		end
 		tip.Text = "The Gloom is coming. Assemble your team!"
 		UI.setEnabled(play, true)
@@ -120,11 +186,18 @@ local function titleScreen()
 	end)
 end
 
--- ask for the profile in case the server's first push arrived before we were listening
+-- ask for the profile too (the server also pushes it once the save has loaded); keep asking
+-- every few seconds until it arrives, one request at a time
 task.spawn(function()
-	local ok, v = UI.call("profile")
-	if ok and v then
-		UI.applyView(v)
+	while not UI.profile do
+		local ok, v = UI.call("profile")
+		if ok and type(v) == "table" and not UI.profile then
+			UI.applyView(v)
+		end
+		if UI.profile then
+			break
+		end
+		task.wait(3)
 	end
 end)
 

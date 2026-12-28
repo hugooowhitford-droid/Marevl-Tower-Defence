@@ -193,7 +193,12 @@ function drawRight()
 	UI.list(right, 8)
 	local ch = Config.ChapterById[selChapter]
 	UI.text(right, { Text = ch.name, Size = UDim2.new(1, 0, 0, 34), MaxText = 28, LayoutOrder = 1 })
-	UI.para(right, ch.intro or "", 14, C(205, 212, 240), { LayoutOrder = 2 })
+	-- the story intro is a list of lines
+	local intro = ch.intro
+	if type(intro) == "table" then
+		intro = table.concat(intro, "\n\n")
+	end
+	UI.para(right, tostring(intro or ""), 14, C(205, 212, 240), { LayoutOrder = 2 })
 	-- modes
 	local modes = new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 3 }, right)
 	UI.list(modes, 6, true)
