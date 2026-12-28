@@ -3,25 +3,160 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "Shared": {
-        "$path": "src/shared"
+      "Modules": {
+        "$path": "src/ReplicatedStorage/Modules"
+      },
+      "Assets": {
+        "$path": "src/ReplicatedStorage/Assets"
+      },
+      "CharacterData": {
+        "$path": "src/ReplicatedStorage/CharacterData"
+      },
+      "EnemyData": {
+        "$path": "src/ReplicatedStorage/EnemyData"
+      },
+      "Effects": {
+        "$path": "src/ReplicatedStorage/Effects"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "Request": {
+          "$className": "RemoteFunction"
+        },
+        "Profile": {
+          "$className": "RemoteEvent"
+        },
+        "Match": {
+          "$className": "RemoteEvent"
+        },
+        "Lobby": {
+          "$className": "RemoteEvent"
+        },
+        "Notify": {
+          "$className": "RemoteEvent"
+        },
+        "Tick": {
+          "$className": "UnreliableRemoteEvent"
+        }
       }
     },
     "ServerScriptService": {
-      "Server": {
-        "$path": "src/server"
+      "GameManager": {
+        "$path": "src/ServerScriptService/GameManager.server.luau"
+      },
+      "Managers": {
+        "$path": "src/ServerScriptService/Managers"
       }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
-        "Client": {
-          "$path": "src/client"
+        "ClientControllers": {
+          "$path": "src/StarterPlayerScripts/ClientControllers"
+        },
+        "Main": {
+          "$path": "src/StarterPlayerScripts/Main.client.luau"
         }
+      }
+    },
+    "StarterGui": {
+      "$properties": {
+        "ShowDevelopmentGui": false
+      },
+      "MainUI": {
+        "$className": "ScreenGui",
+        "$properties": {
+          "ResetOnSpawn": false,
+          "IgnoreGuiInset": true,
+          "ZIndexBehavior": "Sibling",
+          "DisplayOrder": 5
+        }
+      },
+      "SummoningUI": {
+        "$className": "ScreenGui",
+        "$properties": {
+          "ResetOnSpawn": false,
+          "IgnoreGuiInset": true,
+          "ZIndexBehavior": "Sibling",
+          "DisplayOrder": 20,
+          "Enabled": false
+        }
+      },
+      "InventoryUI": {
+        "$className": "ScreenGui",
+        "$properties": {
+          "ResetOnSpawn": false,
+          "IgnoreGuiInset": true,
+          "ZIndexBehavior": "Sibling",
+          "DisplayOrder": 20,
+          "Enabled": false
+        }
+      },
+      "UpgradeUI": {
+        "$className": "ScreenGui",
+        "$properties": {
+          "ResetOnSpawn": false,
+          "IgnoreGuiInset": true,
+          "ZIndexBehavior": "Sibling",
+          "DisplayOrder": 12
+        }
+      },
+      "HUD": {
+        "$className": "ScreenGui",
+        "$properties": {
+          "ResetOnSpawn": false,
+          "IgnoreGuiInset": true,
+          "ZIndexBehavior": "Sibling",
+          "DisplayOrder": 10,
+          "Enabled": false
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
+      },
+      "Maps": {
+        "$className": "Folder"
+      },
+      "ActiveEnemies": {
+        "$className": "Folder"
+      },
+      "PlacedUnits": {
+        "$className": "Folder"
+      },
+      "Effects": {
+        "$className": "Folder"
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future",
+        "Brightness": 2.4,
+        "ClockTime": 14.5,
+        "GeographicLatitude": 35,
+        "EnvironmentDiffuseScale": 1,
+        "EnvironmentSpecularScale": 1,
+        "GlobalShadows": true,
+        "OutdoorAmbient": [
+          0.5,
+          0.52,
+          0.56
+        ],
+        "Ambient": [
+          0.27,
+          0.27,
+          0.3
+        ]
+      }
+    },
+    "SoundService": {
+      "$properties": {
+        "RespectFilteringEnabled": true
       }
     },
     "Players": {
       "$properties": {
-        "CharacterAutoLoads": false
+        "CharacterAutoLoads": true
       }
     }
   }

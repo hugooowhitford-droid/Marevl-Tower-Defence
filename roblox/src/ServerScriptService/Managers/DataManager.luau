@@ -1,27 +1,28 @@
+--!strict
 -- Player saves, using Roblox DataStores. They work in a published game, and in Studio once
 -- "Enable Studio Access to API Services" is on. Without that, progress lasts for the session only
 -- and the player's screen says that saving is off.
+--
+-- How saving works:
+--  * each player's save is one DataStore key; while a server has it open it writes a lock into
+--    the save, so a second server can't load old data and overwrite newer progress
+--  * a save happens ~15s after anything important (summon, battle...), every 60s if something
+--    changed, when you leave, and when the server shuts down
+--  * if a save can't be loaded, that player's saving is switched off for the session, so a broken
+--    load can never overwrite their real progress
+--  * the player sees the save state in the corner of the screen
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Config = require(ReplicatedStorage.Shared.Config)
-
 local RunService = game:GetService("RunService")
+local Config = require(ReplicatedStorage.Modules.Config)
 
 local Data = {}
 local profiles: { [Player]: any } = {}
 local store: DataStore? = nil
 pcall(function()
-	store = DataStoreService:GetDataStore("BrickHeroesTD_v1")
+	store = DataStoreService:GetDataStore("BrickHeroesTD_v3")
 end)
 
--- how saving works:
---  * each player's save is one DataStore key; while a server has it open it writes a lock
---    into the save, so a second server can't load old data and overwrite newer progress
---  * a save happens ~15s after anything important (summon, trade, battle...), every 60s
---    if something changed, when you leave, and when the server shuts down
---  * if a save can't be loaded, that player's saving is switched off for the session, so a
---    broken load can never overwrite their real progress
---  * the player sees the save state in the corner of the screen (☁️ Saved / 💾 Saving...)
 local JOB = game.JobId
 local LOCK_TIMEOUT = 600 -- seconds before a lock from a crashed server counts as stale
 local WRITE_GAP = 6.5 -- Roblox allows one write per key about every 6 seconds
@@ -41,7 +42,7 @@ type Session = {
 }
 local sess: { [Player]: Session } = {}
 
--- Main sets this to show the save state on the player's screen
+-- GameManager sets this to show the save state on the player's screen
 Data.onState = function(_plr: Player, _st: { state: string, msg: string?, at: number? }) end
 
 local function setState(plr: Player, state: string, msg: string?)
@@ -51,63 +52,86 @@ end
 
 function Data.state(plr: Player): { state: string, msg: string?, at: number? }
 	local s = sess[plr]
-	if not s then return { state = "loading" } end
-	if s.off then return { state = "off", msg = s.why } end
-	if s.saving then return { state = "saving", at = s.lastSave } end
-	if s.ver ~= s.savedVer then return { state = "unsaved", at = s.lastSave } end
+	if not s then
+		return { state = "loading" }
+	end
+	if s.off then
+		return { state = "off", msg = s.why }
+	end
+	if s.saving then
+		return { state = "saving", at = s.lastSave }
+	end
+	if s.ver ~= s.savedVer then
+		return { state = "unsaved", at = s.lastSave }
+	end
 	return { state = "saved", at = s.lastSave }
 end
-local function fresh()
+
+function Data.fresh(): { [string]: any }
 	local owned = {}
 	for _, id in Config.STARTERS do
 		owned[id] = 1
 	end
 	return {
-		v = 2,
+		v = 3,
 		gems = Config.START_GEMS,
-		tickets = 0, -- 🎟️ Mythic Tickets
-		dust = 0, -- ✨ Hero Dust
-		shards = 3, -- 💠 Evo Shards
-		web = Config.WEB_START, -- 🕸️ Web Tokens
-		webPity = 0,
+		dust = 0,
+		shards = 3,
+		tickets = 0,
+		tokens = Config.EVENT_START, -- event banner currency
 		pity = 0,
+		eventPity = 0,
 		owned = owned, -- hero id -> stars (1-5)
 		evo = {}, -- hero id -> true once evolved
 		team = table.clone(Config.STARTERS),
-		us = {}, -- per-hero stats for evolution challenges: k kills, d damage, u ults, w wins
-		pass = { xp = 0, cl = {} },
+		us = {}, -- per-hero stats for evolution challenges
+		cleared = {}, -- chapter id -> { story = true, nightmare = true }
+		best = {}, -- chapter id -> best endless wave
 		login = { day = 0, last = "" },
+		quests = { day = "", list = {} },
 		codes = {},
-		dev = false,
-		fwDay = "",
-		wins = 0,
-		bestWave = 0,
-		endless = 0,
-		summons = 0,
-		kills = 0,
+		ach = {},
+		stats = { kills = 0, waves = 0, wins = 0, summons = 0, bosses = 0, ults = 0, upgrades = 0, story = 0, games = 0 },
+		settings = { quality = 3, music = 0.6, sfx = 0.8, numbers = true, shake = true },
+		seen = {}, -- heroes the player has ever owned (collection)
 	}
 end
 
-local function clean(p)
-	local f = fresh()
+local function clean(p: any): any
+	local f = Data.fresh()
 	for k, v in f do
-		if p[k] == nil then p[k] = v end
+		if p[k] == nil then
+			p[k] = v
+		end
 	end
-	if type(p.pass) ~= "table" then p.pass = { xp = 0, cl = {} } end
-	p.pass.cl = p.pass.cl or {}
+	for k, v in f.stats do
+		if type(p.stats[k]) ~= "number" then
+			p.stats[k] = v
+		end
+	end
+	for k, v in f.settings do
+		if p.settings[k] == nil then
+			p.settings[k] = v
+		end
+	end
 	for id, n in p.owned do
 		if not Config.HeroById[id] or type(n) ~= "number" then
 			p.owned[id] = nil
 		else
 			p.owned[id] = math.clamp(math.floor(n), 1, 5)
+			p.seen[id] = true
 		end
 	end
 	for id in p.evo do
-		if not p.owned[id] then p.evo[id] = nil end
+		if not p.owned[id] then
+			p.evo[id] = nil
+		end
 	end
 	local team = {}
 	for _, id in p.team do
-		if p.owned[id] and #team < Config.TEAM_SIZE and not table.find(team, id) then table.insert(team, id) end
+		if p.owned[id] and #team < Config.TEAM_SIZE and not table.find(team, id) then
+			table.insert(team, id)
+		end
 	end
 	if #team == 0 then
 		for id in p.owned do
@@ -116,16 +140,19 @@ local function clean(p)
 		end
 	end
 	p.team = team
-	p.v = 2
+	p.v = 3
 	return p
 end
+Data.clean = clean
 
 local function offReason(err: any): string
 	local e = tostring(err)
 	if RunService:IsStudio() then
 		return "Saving is off in Studio. Publish the game, then turn on Game Settings > Security > Enable Studio Access to API Services."
 	end
-	if e:find("403") or e:lower():find("api") then return "Saving is off: this game can't reach Roblox DataStores." end
+	if e:find("403") or e:lower():find("api") then
+		return "Saving is off: this game can't reach Roblox DataStores."
+	end
 	return "Roblox saving is down right now, so this session won't be saved. Rejoin later to keep your progress."
 end
 
@@ -160,7 +187,7 @@ local function openSave(key: string): (any, string?)
 			return result, nil
 		else
 			tries += 1
-			warn("[BrickHeroes] load failed (" .. tries .. "):", err)
+			warn("[BrickHeroesTD] load failed (" .. tries .. "):", err)
 			if RunService:IsStudio() or tries >= 4 then return nil, offReason(err) end
 			task.wait(tries * 2)
 		end
@@ -177,7 +204,7 @@ function Data.load(plr: Player)
 		-- left while loading: give the lock straight back
 		if raw then
 			s.lastSave = os.time()
-			profiles[plr] = clean(raw.new and fresh() or raw)
+			profiles[plr] = clean(raw.new and Data.fresh() or raw)
 			Data.release(plr)
 		end
 		sess[plr] = nil
@@ -187,13 +214,13 @@ function Data.load(plr: Player)
 		local isNew = raw.new == true
 		raw._lock = nil
 		raw.new = nil
-		profiles[plr] = clean(isNew and fresh() or raw)
+		profiles[plr] = clean(isNew and Data.fresh() or raw)
 		s.lastSave = os.time()
 		setState(plr, "saved")
 	else
 		s.off = true
 		s.why = why
-		profiles[plr] = clean(fresh())
+		profiles[plr] = clean(Data.fresh())
 		setState(plr, "off", why)
 	end
 	return profiles[plr]
@@ -233,7 +260,7 @@ function Data.save(plr: Player, final: boolean?): boolean
 			end)
 		end)
 		if ok then break end
-		warn(("[BrickHeroes] save failed for %s (%d): %s"):format(plr.Name, attempt, tostring(err)))
+		warn(("[BrickHeroesTD] save failed for %s (%d): %s"):format(plr.Name, attempt, tostring(err)))
 		task.wait(attempt * 2)
 	end
 	s.lastWrite = os.clock()
@@ -306,45 +333,6 @@ function Data.saveAll()
 	while left > 0 and os.clock() - t < 25 do task.wait(0.2) end
 end
 
--- give a hero: new = 1★, duplicate = +1★ and dust, maxed = gems and double dust
-function Data.grant(p, id: string): { id: string, new: boolean, text: string }
-	local h = Config.HeroById[id]
-	p.summons = (p.summons or 0) + 1
-	local have = p.owned[id]
-	if not have then
-		p.owned[id] = 1
-		if #p.team < Config.TEAM_SIZE then table.insert(p.team, id) end
-		return { id = id, new = true, text = "NEW!" }
-	end
-	local dust = Config.DUST_GAIN[h.rarity] or 5
-	if have < 5 then
-		p.owned[id] = have + 1
-		p.dust += dust
-		return { id = id, new = false, text = ("+1★ (%d★) +%d✨"):format(have + 1, dust) }
-	end
-	p.gems += 40
-	p.dust += dust * 2
-	return { id = id, new = false, text = ("MAX ★ +40💎 +%d✨"):format(dust * 2) }
-end
-
--- hand out a reward table like { gems = 100, dust = 40, tickets = 1 }
-function Data.give(p, r: { [string]: any })
-	p.gems += r.gems or 0
-	p.dust += r.dust or 0
-	p.shards += r.shards or 0
-	p.tickets += r.tickets or 0
-	p.web += r.web or 0
-end
-
-function Data.rewardText(r: { [string]: any }): string
-	local parts = {}
-	if r.gems then table.insert(parts, ("💎%s"):format(Config.fmt(r.gems))) end
-	if r.dust then table.insert(parts, ("✨%d"):format(r.dust)) end
-	if r.shards then table.insert(parts, ("💠%d"):format(r.shards)) end
-	if r.tickets then table.insert(parts, ("🎟️%d"):format(r.tickets)) end
-	if r.web then table.insert(parts, ("🕸️%d"):format(r.web)) end
-	return table.concat(parts, "  ")
-end
 
 function Data.all(): { [Player]: any }
 	return profiles
