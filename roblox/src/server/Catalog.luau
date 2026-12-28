@@ -285,6 +285,9 @@ local function animIds(model: Model, d: HumanoidDescription)
 	if animate then animate:Destroy() end
 end
 
+-- the big guys stand taller than everyone else
+local BIG = { tyrant = 1.4, monstor = 1.25, stoneback = 1.3, shardrock = 1.25, red_warden = 1.2, bloomroot = 1.4, nebulos = 1.35 }
+
 local function heroSpec(hero: any): Spec
 	local look = Looks.Heroes[hero.id] or {}
 	local d = hero.look or {}
@@ -298,7 +301,7 @@ local function heroSpec(hero: any): Spec
 	return {
 		look = look,
 		colors = colors,
-		scale = (d.size or 1) * (build == "small" and 0.9 or 1),
+		scale = BIG[hero.id] or (d.size or 1) * (build == "small" and 0.9 or 1),
 		width = build == "bulky" and 1.12 or 1,
 		depth = build == "bulky" and 1.1 or 1,
 	}

@@ -10,6 +10,11 @@
 -- Every item below was picked by hand from the catalog and is written as its ID.
 -- Accessories can go in any accessory slot; the slot only decides the order they load in.
 --
+-- Every hero is a Marvel character with a Brickvale name, for example Magma Man is the Human Torch,
+-- Mrs. Tide is the Invisible Woman, Shardrock is Drax and Ham Slinger is Spider-Ham.
+-- Props the catalog does not have (flames, the Infinity Gauntlet, Thor's hammer...) are built
+-- from parts in shared/Props.luau.
+--
 -- To use an item you like: open it on roblox.com, copy the number from the web address
 -- (roblox.com/catalog/<THIS NUMBER>/item-name) and put it in the slot.
 --
@@ -153,20 +158,25 @@ L.sir_stretch = {
 	mask = { 15477920750 }, -- Messy Fluffy Soft (Short) Brown Cheap Hair
 	idle = ANIM.elder,
 }
-L.mrs_tide = {
-	shirt = 494404914, -- WATER SUIT
-	pants = 18544380546, -- water
-	hat = { 14999204588 }, -- [GLOWING] Water Head
+L.mrs_tide = { -- Invisible Woman (Sue Storm)
+	shirt = 108256185241753, -- Invisible Woman The Fantastic Four: The First Steps
+	pants = 113325667803014, -- Mr. Fantastic The Fantastic Four (same suit)
+	hair = { 7456574981 }, -- Curly Bangs in Blonde
 	idle = ANIM.stylish,
+	colors = { head = "#f1c9a5", torso = "#eef1f6", arms = "#eef1f6", legs = "#2f6fd1" },
 }
-L.magma_man = {
-	body = 323845, -- Lava Golem
-	idle = ANIM.superhero,
+L.magma_man = { -- Human Torch (Johnny Storm), flamed on
+	shirt = 131139295414137, -- human torch fire
+	pants = 18915251194, -- The Human Torch (-)
+	hat = { 128216364440597 }, -- [Emissive] Flames Overhead
+	back = { 131873641508713 }, -- [GLOWING] Fire Aura
+	idle = ANIM.levitation,
+	colors = { head = "#ff8c1a", torso = "#ff6a00", arms = "#ff6a00", legs = "#d9480f" },
 }
-L.stoneback = {
-	shirt = 85718972624162, -- 🪨 [FANTASTIC FOUR] Thing Ben Grimm's Suit
-	pants = 109351838597314, -- The Thing -
+L.stoneback = { -- The Thing (Ben Grimm)
+	body = 5541248502213, -- The Thing (rocky body bundle)
 	idle = ANIM.superhero,
+	colors = { head = "#c8743a", torso = "#c8743a", arms = "#c8743a", legs = "#c8743a" },
 }
 L.r_o_b_i_n = {
 	body = 216701205029895, -- Robot
@@ -179,11 +189,13 @@ L.doctor_mystic = {
 	back = { 16501738692 }, -- Green Cape
 	idle = ANIM.levitation,
 }
-L.baby_boom = {
-	shirt = 71588984176293, -- red superhero suit
-	pants = 108708265617762, -- Superhero Suit Pants Red Omni Man [ - ]
-	mask = { 15011763682 }, -- Orange Hair Bangs
+L.baby_boom = { -- Franklin Richards, the Fantastic Four's baby
+	body = 378582449317824, -- Baby
+	shirt = 94007527181376, -- Fantastic Four
+	pants = 14337667055, -- Fantastic Four
+	hair = { 8275232137 }, -- Cute Full Bangs (Brown)
 	idle = ANIM.cartoony,
+	colors = { head = "#ffdcc2", torso = "#ffdcc2", arms = "#ffdcc2", legs = "#ffdcc2" },
 }
 L.eclipse = {
 	shirt = 14903180942, -- Moon Knight {+}
@@ -204,11 +216,10 @@ L.wraithwheel = {
 	hat = { 106615279920823 }, -- GLOWING Ghost Rider Flame Skull Head
 	idle = ANIM.zombie,
 }
-L.vinestrider = {
-	shirt = 6499302121, -- Red Ninja
-	pants = 5097493830, -- Black Ninja Hayabusa Outfit (-)
-	hat = { 124745856 }, -- Ninja Mask of Fire
-	back = { 105750635053339 }, -- Classic Body Vines [1.0]
+L.vinestrider = { -- Spider-Man (MCU, Iron Spider when evolved)
+	shirt = 4906107916, -- Spider-Man (Homecoming) [S]
+	pants = 4906109516, -- Spider-Man (Homecoming) [P]
+	hat = { 99690077623370 }, -- Spiderman's Spider Mask
 	idle = ANIM.ninja,
 }
 L.supreme_wizard = {
@@ -224,9 +235,12 @@ L.star_protector = {
 	hat = { 82604016222557 }, -- Star Lord Mask (Rivals)
 	idle = ANIM.stylish,
 }
-L.shardrock = {
-	body = 598, -- Elemental Crystal Golem
-	idle = ANIM.superhero,
+L.shardrock = { -- Drax the Destroyer
+	body = 149139946992979, -- SUPER MUSCLE BODY
+	shirt = 793868896, -- Drax the Destroyer (red tattoos)
+	pants = 1457389023, -- Drax Pants [GOTG Vol.2]
+	idle = ANIM.werewolf,
+	colors = { head = "#7f8a86", torso = "#7f8a86", arms = "#7f8a86", legs = "#2b2f38" },
 }
 L.bloomroot = {
 	body = 192044090580127, -- Groot

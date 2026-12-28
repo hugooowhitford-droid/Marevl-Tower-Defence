@@ -50,6 +50,65 @@ local devTag = new("Frame", { BackgroundColor3 = C(255, 80, 200), Size = UDim2.f
 UI.round(devTag, 10)
 UI.text(devTag, { Text = "🛠️ DEV", Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), MaxText = 16 })
 
+------------------------------------------------------------------ save badge (top right)
+local saveBtn = new("TextButton", { Text = "", AutoButtonColor = true, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.fromOffset(190, 40), BackgroundColor3 = UI.NAVY, BackgroundTransparency = 0.05 }, UI.gui)
+UI.round(saveBtn, 20)
+local saveStroke = UI.stroke(saveBtn, C(120, 220, 160), 3)
+UI.gradient(saveBtn, C(44, 54, 110), C(18, 22, 50), 90)
+local saveText = UI.text(saveBtn, { Text = "⏳ Loading save...", Size = UDim2.new(1, -16, 1, -12), Position = UDim2.fromOffset(8, 6), MaxText = 18 })
+local saveState: { state: string, msg: string?, at: number? } = { state = "loading" }
+local function ago(t: number?): string
+	if not t or t <= 0 then return "" end
+	local d = math.max(0, os.time() - t)
+	if d < 10 then return " · now" end
+	if d < 60 then return (" · %ds ago"):format(d) end
+	return (" · %dm ago"):format(math.floor(d / 60))
+end
+local function showSave()
+	local st = saveState.state
+	local text, col
+	if st == "saved" then
+		text, col = "☁️ Saved" .. ago(saveState.at), C(120, 220, 160)
+	elseif st == "saving" then
+		text, col = "💾 Saving...", C(120, 200, 255)
+	elseif st == "unsaved" then
+		text, col = "📝 Saving soon...", C(255, 214, 90)
+	elseif st == "error" then
+		text, col = "⚠️ Save failed, retrying", C(255, 150, 60)
+	elseif st == "off" then
+		text, col = "⚠️ Saving is off", UI.RED
+	else
+		text, col = "⏳ Loading save...", C(200, 205, 230)
+	end
+	saveText.Text = text
+	saveStroke.Color = col
+end
+local warnedOff = false
+local function setSave(st: any)
+	if type(st) ~= "table" then return end
+	saveState = st
+	showSave()
+	if st.state == "off" and not warnedOff then
+		warnedOff = true
+		UI.notify("⚠️ " .. tostring(st.msg or "Saving is off for this session."), UI.RED)
+	end
+end
+UI.R:WaitForChild("Save").OnClientEvent:Connect(setSave)
+saveBtn.MouseButton1Click:Connect(function()
+	if saveState.state == "off" then
+		UI.notify("⚠️ " .. tostring(saveState.msg or "Saving is off for this session."), UI.RED)
+		return
+	end
+	local ok, msg = UI.R.SaveNow:InvokeServer()
+	UI.notify(tostring(msg or (ok and "💾 Saving..." or "Couldn't save")), ok and C(120, 220, 160) or UI.RED)
+end)
+task.spawn(function()
+	while true do
+		task.wait(10)
+		showSave()
+	end
+end)
+
 ------------------------------------------------------------------ menu buttons (left side)
 local side = new("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 10), Size = UDim2.fromOffset(92, 530) }, UI.gui)
 UI.list(side, 8)
@@ -92,6 +151,7 @@ end)
 
 Battle.onActive(function(active)
 	side.Visible = not active
+	saveBtn.Visible = not active -- the battle's speed buttons sit there; battles save when they end
 end)
 
 ------------------------------------------------------------------ world prompts
@@ -108,6 +168,7 @@ end)
 
 ------------------------------------------------------------------ profile
 UI.onProfile(function(p)
+	if p.save then setSave(p.save) end
 	pills.gems.Text = "💎 " .. UI.fmt(p.gems or 0)
 	pills.web.Text = "🕸️ " .. UI.fmt(p.web or 0)
 	pills.tickets.Text = "🎟️ " .. tostring(p.tickets or 0)

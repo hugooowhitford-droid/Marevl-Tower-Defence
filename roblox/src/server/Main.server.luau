@@ -15,7 +15,7 @@ local Meta = require(script.Parent.Meta)
 -- remotes
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
-for _, n in { "Notify", "Fx", "Hud", "Profile", "Result", "Trade" } do
+for _, n in { "Notify", "Fx", "Hud", "Profile", "Result", "Trade", "Save" } do
 	local r = Instance.new("RemoteEvent")
 	r.Name = n
 	r.Parent = remotes
@@ -23,7 +23,7 @@ end
 for _, n in {
 	"GetProfile", "Summon", "SetTeam", "Craft", "Evolve", "ClaimPass", "ClaimLogin", "Redeem", "Leaderboard",
 	"TradeRequest", "TradeAnswer", "TradeOffer", "TradeReady", "TradeCancel",
-	"Place", "Upgrade", "Sell", "Info", "Ult", "Target", "Speed", "Skip",
+	"Place", "Upgrade", "Sell", "Info", "Ult", "Target", "Speed", "Skip", "SaveNow",
 } do
 	local r = Instance.new("RemoteFunction")
 	r.Name = n
@@ -46,14 +46,19 @@ clientEnemies.Name = "EnemyModels"
 clientEnemies.Parent = ReplicatedStorage
 
 -- the profile the client sees (with a couple of worked-out values added)
-local function view(p)
+local function view(plr: Player, p)
 	local v = table.clone(p)
 	v.loginDay, v.loginReady = Meta.loginState(p)
+	v.save = Data.state(plr)
 	return v
 end
 local function push(plr: Player)
 	local p = Data.get(plr)
-	if p then (remotes.Profile :: RemoteEvent):FireClient(plr, view(p)) end
+	if p then (remotes.Profile :: RemoteEvent):FireClient(plr, view(plr, p)) end
+end
+-- the ☁️ save badge on the player's screen
+Data.onState = function(plr, st)
+	if plr.Parent then (remotes.Save :: RemoteEvent):FireClient(plr, st) end
 end
 
 World.build()
@@ -159,7 +164,7 @@ end);
 
 (remotes.GetProfile :: RemoteFunction).OnServerInvoke = function(plr)
 	local p = Data.get(plr)
-	return p and view(p)
+	return p and view(plr, p)
 end
 
 ------------------------------------------------------------------ battle actions
@@ -184,6 +189,9 @@ end
 end
 (remotes.Speed :: RemoteFunction).OnServerInvoke = function(plr)
 	return Match.setSpeed(plr)
+end
+(remotes.SaveNow :: RemoteFunction).OnServerInvoke = function(plr)
+	return Data.saveNow(plr)
 end
 (remotes.Skip :: RemoteFunction).OnServerInvoke = function(plr)
 	return Match.skip(plr)

@@ -1,6 +1,7 @@
 -- Helpers for hero and enemy models. The models themselves are real Roblox avatars
 -- dressed in catalog items (server/Catalog.luau + shared/HeroLooks.luau).
 local Config = require(script.Parent.Config)
+local Props = require(script.Parent.Props)
 
 local Rig = {}
 
@@ -103,6 +104,7 @@ function Rig.finishHero(model: Model, hero: any)
 			e.Parent = torso
 		end
 	end
+	Props.add(model, hero)
 	model:SetAttribute("HeroId", hero.id)
 end
 
@@ -129,6 +131,7 @@ function Rig.evolveGlow(model: Model, hero: any)
 	l.Range = 10
 	l.Brightness = 1.6
 	l.Parent = torso
+	Props.evolve(model, hero)
 end
 
 -- health bar over an enemy's head

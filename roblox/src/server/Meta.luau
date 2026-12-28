@@ -501,10 +501,11 @@ function Meta.tradeReady(plr: Player, on: any)
 		if t.confirm[t.a] and t.confirm[t.b] then
 			local ok, why = doSwap(t)
 			if ok then
+				-- save both sides straight away so a trade is never half-saved
 				Data.mark(t.a)
 				Data.mark(t.b)
-				Data.save(t.a)
-				Data.save(t.b)
+				task.spawn(Data.save, t.a)
+				task.spawn(Data.save, t.b)
 				push(t.a)
 				push(t.b)
 				closeTrade(t, "✅ Trade complete!")
